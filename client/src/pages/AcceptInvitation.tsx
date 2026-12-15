@@ -40,14 +40,21 @@ export function AcceptInvitationPage() {
             <Spinner /> Joining…
           </p>
         ) : (
-          <Button
-            variant="primary"
-            className="w-full"
-            disabled={!token}
-            onClick={() => mutation.mutate()}
-          >
-            Accept invitation
-          </Button>
+          <>
+            <Button
+              variant="primary"
+              className="w-full"
+              disabled={!token}
+              onClick={() => mutation.mutate()}
+            >
+              Accept invitation
+            </Button>
+            {!token ? (
+              <p className="text-center text-xs text-ink-subtle">
+                This link is missing its invitation token. Ask an administrator for a new invitation.
+              </p>
+            ) : null}
+          </>
         )}
       </div>
     </AuthLayout>

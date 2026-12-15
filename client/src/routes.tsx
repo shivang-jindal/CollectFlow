@@ -2,7 +2,7 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 
 import { AppShell } from './components/AppShell';
 import { SessionProvider, useSession } from './lib/session';
-import { Button, Card, EmptyState } from './components/ui';
+import { Button, buttonClass, Card, EmptyState, Spinner } from './components/ui';
 import { AcceptInvitationPage } from './pages/AcceptInvitation';
 import { CreateOrganizationPage } from './pages/CreateOrganization';
 import { CustomerDetailPage } from './pages/CustomerDetail';
@@ -22,7 +22,8 @@ import { SettingsPage } from './pages/Settings';
 
 function FullPageLoading() {
   return (
-    <div className="flex min-h-screen items-center justify-center" role="status" aria-live="polite">
+    <div className="flex min-h-screen items-center justify-center gap-2" role="status" aria-live="polite">
+      <Spinner className="text-ink-muted" />
       <span className="text-sm text-ink-muted">Loading CollectFlow…</span>
     </div>
   );
@@ -126,7 +127,7 @@ export function AppRouter() {
             <FullPageMessage
               title="Invoice link"
               description="Open this link in the CollectFlow web app to view the invoice."
-              action={<a href="/login">Go to CollectFlow</a>}
+              action={<a href="/login" className={buttonClass({ variant: 'primary' })}>Go to CollectFlow</a>}
             />
           }
         />

@@ -9,6 +9,7 @@ import { useToast } from '../components/Toast';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import {
   Button,
+  buttonClass,
   Card,
   EmptyState,
   ErrorState,
@@ -16,6 +17,7 @@ import {
   Input,
   PageHeader,
   Select,
+  TableSkeleton,
   Textarea,
 } from '../components/ui';
 import { api, apiDownload, ApiError } from '../lib/api';
@@ -79,7 +81,7 @@ export function InvoiceDetailPage() {
   const canRecordPayment = permissions.includes('payment.record');
 
   const [voidOpen, setVoidOpen] = useState(false);
-  const[voidReason, setVoidReason] = useState('');
+  const [voidReason, setVoidReason] = useState('');
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [publicUrl, setPublicUrl] = useState<string | null>(null);
 
@@ -93,6 +95,7 @@ export function InvoiceDetailPage() {
     mutationFn: () => api.post(`/${organizationId}/invoices/${invoiceId}/void`, { reason: voidReason }),
     onSuccess: async () => {
       setVoidOpen(false);
+      setVoidReason('');
       await queryClient.invalidateQueries();
       toast.success('Invoice voided. It now shows a zero balance and cannot receive payments.');
     },
@@ -126,13 +129,14 @@ export function InvoiceDetailPage() {
     return (
       <>
         <PageHeader title="Invoice" />
-        <Card>
-          <div className="space-y-2">
-            {[0, 1, 2, 3].map((index) => (
-              <div key={index} className="h-5 animate-pulse rounded bg-surface-sunken" />
-            ))}
-          </div>
-        </Card>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <TableSkeleton rows={4} columns={4} />
+          </Card>
+          <Card>
+            <TableSkeleton rows={3} columns={2} />
+          </Card>
+        </div>
       </>
     );
   }
@@ -181,8 +185,8 @@ export function InvoiceDetailPage() {
               Download PDF
             </Button>
             {canEdit && invoice.status === 'draft' ? (
-              <Link to={`/${organizationId}/invoices/${invoice.id}/edit`}>
-                <Button>Edit draft</Button>
+              <Link to={`/${organizationId}/invoices/${invoice.id}/edit`} className={buttonClass()}>
+                Edit draft
               </Link>
             ) : null}
             {canSend && invoice.status !== 'void' && invoice.status !== 'paid' ? (
@@ -390,13 +394,14 @@ export function InvoiceDetailPage() {
           />
 
           <p className="px-1 text-xs text-ink-subtle">
-            Version {invoice.version}. {activeOrganization?.organizationName} keeps a full audit trail for every
-            change.
+            Version {invoice.version}. {activeOrganization?.organizationName ?? 'CollectFlow'} keeps a full audit
+            trail for every change.
           </p>
         </div>
       </div>
 
       <RecordPaymentDialog
+        key={paymentOpen ? 'open' : 'closed'}
         open={paymentOpen}
         onClose={() => setPaymentOpen(false)}
         organizationId={organizationId!}
@@ -411,22 +416,37 @@ export function InvoiceDetailPage() {
       />
 
       <ConfirmDialog
+        key={voidOpen ? 'open' : 'closed'}
         open={voidOpen}
-        onClose={() => setVoidOpen(false)}
+        onClose={() => {
+          setVoidOpen(false);
+          setVoidReason('');
+        }}
         onConfirm={() => voidMutation.mutateAsync().then(() => undefined)}
         title="Void this invoice?"
         confirmLabel="Void invoice"
+        confirmDisabled={voidReason.trim().length < 3}
         summary={
           <div className="space-y-2">
             <p>
               <strong>{invoice.invoiceNumber}</strong> will be marked void. It keeps its number and history but is
               excluded from every report total and can no longer receive payments.
             </p>
-            <Field label="Reason" required hint="Recorded in the audit trail.">
-              {({ id, describedBy }) => (
+            <Field
+              label="Reason"
+              required
+              hint="Recorded in the audit trail."
+              error={
+                voidReason.trim().length > 0 && voidReason.trim().length < 3
+                  ? 'Give at least 3 characters.'
+                  : undefined
+              }
+            >
+              {({ id, describedBy, invalid }) => (
                 <Textarea
                   id={id}
                   aria-describedby={describedBy}
+                  invalid={invalid}
                   value={voidReason}
                   onChange={(event) => setVoidReason(event.target.value)}
                   rows={3}
@@ -498,7 +518,14 @@ export function RecordPaymentDialog({
       setError(mutationError instanceof ApiError ? mutationError.message : 'The payment could not be recorded.'),
   });
 
-  const amountMinor = Math.round(Number(amount || 0) * 100);
+  const parsedAmount = Number(amount);
+  const amountMinor = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
+  const amountError =
+    amount.trim() !== '' && (!Number.isFinite(parsedAmount) || parsedAmount <= 0)
+      ? 'Enter an amount greater than zero.'
+      : undefined;
+  const dateError = paidAt > todayIso() ? 'The date received cannot be in the future.' : undefined;
+  const overBalance = balanceMinor !== undefined && amountMinor > balanceMinor && amountMinor > 0;
 
   return (
     <Modal
@@ -514,7 +541,7 @@ export function RecordPaymentDialog({
           <Button
             variant="primary"
             loading={mutation.isPending}
-            disabled={!confirmed || amountMinor <= 0}
+            disabled={!confirmed || amountMinor <= 0 || !customerId || Boolean(amountError) || Boolean(dateError)}
             onClick={() => {
               setError(null);
               mutation.mutate();
@@ -527,17 +554,28 @@ export function RecordPaymentDialog({
     >
       <div className="space-y-4">
         {error ? (
-          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
             {error}
           </p>
         ) : null}
 
-        <Field label={`Amount (${currency})`} required hint={balanceMinor !== undefined ? `Outstanding on this invoice: ${formatMoney(balanceMinor, currency)}` : undefined}>
+        <Field
+          label={`Amount (${currency})`}
+          required
+          error={amountError}
+          hint={
+            balanceMinor !== undefined
+              ? `Outstanding on this invoice: ${formatMoney(balanceMinor, currency)}${
+                  overBalance ? '. The extra is allocated to the customer’s other open invoices.' : ''
+                }`
+              : undefined
+          }
+        >
           {({ id, describedBy, invalid }) => (
             <Input
               id={id}
               aria-describedby={describedBy}
-              invalid={invalid}
+              invalid={invalid || Boolean(amountError)}
               inputMode="decimal"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
@@ -547,7 +585,7 @@ export function RecordPaymentDialog({
 
         <Field label="Method" required>
           {({ id, describedBy }) => (
-            <Select id={id} aria-describedby={describedBy} value={method} onChange={(event) => setMethod(event.target.value)}>
+            <Select id={id} aria-describedby={describedBy} className="capitalize" value={method} onChange={(event) => setMethod(event.target.value)}>
               {PAYMENT_METHODS.filter((value) => value !== 'provider').map((value) => (
                 <option key={value} value={value}>
                   {value.replace(/_/g, ' ')}
@@ -557,9 +595,17 @@ export function RecordPaymentDialog({
           )}
         </Field>
 
-        <Field label="Date received" required>
-          {({ id, describedBy }) => (
-            <Input id={id} aria-describedby={describedBy} type="date" max={todayIso()} value={paidAt} onChange={(event) => setPaidAt(event.target.value)} />
+        <Field label="Date received" required error={dateError}>
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              aria-describedby={describedBy}
+              invalid={invalid || Boolean(dateError)}
+              type="date"
+              max={todayIso()}
+              value={paidAt}
+              onChange={(event) => setPaidAt(event.target.value)}
+            />
           )}
         </Field>
 
@@ -574,10 +620,16 @@ export function RecordPaymentDialog({
             type="checkbox"
             checked={confirmed}
             onChange={(event) => setConfirmed(event.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-line-strong"
+            className="mt-0.5 h-4 w-4 rounded border-line-strong accent-[var(--color-brand-600)]"
           />
           <span>I confirm the funds were actually received.</span>
         </label>
+
+        {!customerId ? (
+          <p className="text-xs text-ink-subtle">
+            This invoice has no customer, so a payment cannot be recorded against it.
+          </p>
+        ) : null}
       </div>
     </Modal>
   );

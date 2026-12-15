@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
 import type { Paginated } from '@collectflow/shared';
 
 import { DataTable, Pagination, StatusBadge } from '../components/patterns';
-import { Button, Card, EmptyState, Input, PageHeader, Select } from '../components/ui';
+import { Button, buttonClass, Card, EmptyState, Input, PageHeader, Select } from '../components/ui';
 import { api } from '../lib/api';
 import { formatDate, formatMoney } from '../lib/format';
 import { useSession } from '../lib/session';
@@ -41,7 +41,9 @@ export function InvoicesPage() {
   const [params, setParams] = useSearchParams();
   const { permissions } = useSession();
 
-  const [search, setSearch] = useState(params.get('q') ?? '');
+  const q = params.get('q') ?? '';
+  const [search, setSearch] = useState(q);
+  useEffect(() => setSearch(q), [q]);
   const page = Number(params.get('page') ?? '1');
   const status = params.get('status') ?? 'all';
   const sort = params.get('sort') ?? 'issue_date';
@@ -82,8 +84,8 @@ export function InvoicesPage() {
         description="Search by invoice number or customer. Amounts are shown per currency."
         actions={
           canCreate ? (
-            <Link to={`/${organizationId}/invoices/new`}>
-              <Button variant="primary">New invoice</Button>
+            <Link to={`/${organizationId}/invoices/new`} className={buttonClass({ variant: 'primary' })}>
+              New invoice
             </Link>
           ) : null
         }
@@ -151,6 +153,7 @@ export function InvoicesPage() {
           error={query.error ? 'The invoice list could not be loaded.' : null}
           onRetry={() => void query.refetch()}
           rowHref={(row) => `/${organizationId}/invoices/${row.id}`}
+          rowLabel={(row) => row.invoiceNumber}
           sort={{ key: sort, order: order === 'asc' ? 'asc' : 'desc' }}
           onSortChange={(key) => update({ sort: key, order: order === 'asc' ? 'desc' : 'asc' })}
           columns={[
@@ -158,7 +161,11 @@ export function InvoicesPage() {
               key: 'invoice_number',
               header: 'Invoice',
               sortable: true,
-              render: (row) => <span className="font-medium">{row.invoiceNumber}</span>,
+              render: (row) => (
+                <Link to={`/${organizationId}/invoices/${row.id}`} className="font-medium no-underline">
+                  {row.invoiceNumber}
+                </Link>
+              ),
             },
             {
               key: 'customer',

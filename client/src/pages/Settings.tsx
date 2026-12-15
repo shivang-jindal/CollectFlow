@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { Paginated } from '@collectflow/shared';
 
-import { DataTable, Pagination } from '../components/patterns';
+import { CopyButton, DataTable, Pagination } from '../components/patterns';
 import { useToast } from '../components/Toast';
 import {
   Badge,
@@ -12,6 +12,7 @@ import {
   Card,
   Checkbox,
   EmptyState,
+  ErrorState,
   Field,
   Input,
   PageHeader,
@@ -85,14 +86,14 @@ export function SettingsPage() {
         description="Workspace profile, invoice defaults, member roles and the full audit trail."
       />
 
-      <nav className="mb-4 flex flex-wrap gap-1 rounded-lg border border-line bg-white p-1" aria-label="Settings sections">
+      <nav className="mb-4 flex flex-wrap gap-1 rounded-lg border border-line bg-surface-raised p-1" aria-label="Settings sections">
         {TABS.map((tab) => (
           <NavLink
             key={tab.path}
             to={`/${organizationId}/settings/${tab.path}`}
             className={({ isActive }) =>
               `rounded-md px-3 py-1.5 text-[13px] font-medium no-underline ${
-                isActive ? 'bg-brand-600 text-white' : 'text-ink-muted hover:bg-surface-sunken'
+                isActive ? 'bg-accent text-on-accent' : 'text-ink-muted hover:bg-surface-sunken'
               }`
             }
           >
@@ -101,13 +102,15 @@ export function SettingsPage() {
         ))}
       </nav>
 
-      {!query.data ? (
+      {query.isLoading ? (
         <Card>
-          <div className="h-40 animate-pulse rounded bg-surface-sunken" />
+          <div className="h-40 animate-pulse rounded bg-surface-sunken" role="status" aria-label="Loading settings" />
         </Card>
+      ) : query.error || !query.data ? (
+        <ErrorState message="The workspace settings could not be loaded." onRetry={() => void query.refetch()} />
       ) : (
         <Routes>
-          <Route index element={<NavigateTo path="organization" organizationId={organizationId!} />} />
+          <Route index element={<Navigate to="organization" replace />} />
           <Route path="organization" element={<OrganizationTab data={query.data} />} />
           <Route path="invoices" element={<InvoiceSettingsTab data={query.data} />} />
           <Route path="members" element={<MembersTab />} />
@@ -116,13 +119,6 @@ export function SettingsPage() {
         </Routes>
       )}
     </>
-  );
-}
-
-function NavigateTo({ path, organizationId }: { path: string; organizationId: string }) {
-  const navigate = useNavigate();
-  return (
-    <Button onClick={() => navigate(`/${organizationId}/settings/${path}`)}>Open {path}</Button>
   );
 }
 
@@ -171,7 +167,7 @@ function OrganizationTab({ data }: { data: OrganizationSettings }) {
       <Card title="Business profile" description="Used on invoices, PDFs and the public invoice page." className="lg:col-span-2">
         <div className="space-y-4">
           {error ? (
-            <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+            <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
               {error}
             </p>
           ) : null}
@@ -231,6 +227,9 @@ function OrganizationTab({ data }: { data: OrganizationSettings }) {
               Discard
             </Button>
           </div>
+          {!canManage ? (
+            <p className="text-xs text-ink-subtle">Your role can view these settings but not change them.</p>
+          ) : null}
         </div>
       </Card>
 
@@ -376,6 +375,9 @@ function InvoiceSettingsTab({ data }: { data: OrganizationSettings }) {
         <Button variant="primary" loading={save.isPending} disabled={!canManage} onClick={() => save.mutate()}>
           Save invoice settings
         </Button>
+        {!canManage ? (
+          <p className="text-xs text-ink-subtle">Your role can view these settings but not change them.</p>
+        ) : null}
       </div>
     </Card>
   );
@@ -389,6 +391,8 @@ function MembersTab() {
   const [email, setEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('member');
   const [inviteResult, setInviteResult] = useState<{ acceptUrl: string; emailed: boolean; emailConfigured: boolean } | null>(null);
+  const emailError =
+    email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Enter a valid email address.' : undefined;
 
   const members = useQuery({
     queryKey: ['members', organizationId],
@@ -428,6 +432,8 @@ function MembersTab() {
           rows={members.data?.members ?? []}
           getRowKey={(row) => row.id}
           loading={members.isLoading}
+          error={members.error ? 'The member list could not be loaded.' : null}
+          onRetry={() => void members.refetch()}
           columns={[
             {
               key: 'name',
@@ -447,7 +453,12 @@ function MembersTab() {
                 row.role === 'owner' ? (
                   <Badge tone="brand">Owner</Badge>
                 ) : canManage && row.role !== 'owner' ? (
-                  <Select value={row.role} onChange={(event) => changeRole.mutate({ memberId: row.id, role: event.target.value })} className="h-8 w-28 py-1 text-xs">
+                  <Select
+                    value={row.role}
+                    aria-label={`Role for ${row.displayName}`}
+                    onChange={(event) => changeRole.mutate({ memberId: row.id, role: event.target.value })}
+                    className="h-8 w-28 py-1 text-xs"
+                  >
                     <option value="admin">Admin</option>
                     <option value="member">Member</option>
                     <option value="viewer">Viewer</option>
@@ -466,9 +477,16 @@ function MembersTab() {
           <p className="text-[13px] text-ink-muted">
             Invitations are single-use, expire after 7 days and are stored only as a hash.
           </p>
-          <Field label="Email" required>
-            {({ id, describedBy }) => (
-              <Input id={id} aria-describedby={describedBy} type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+          <Field label="Email" required error={emailError}>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                invalid={invalid || Boolean(emailError)}
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
             )}
           </Field>
           <Field label="Role" required>
@@ -480,14 +498,25 @@ function MembersTab() {
               </Select>
             )}
           </Field>
-          <Button variant="primary" disabled={!canManage || !email || invite.isPending} loading={invite.isPending} onClick={() => invite.mutate()}>
+          <Button
+            variant="primary"
+            disabled={!canManage || !email || Boolean(emailError) || invite.isPending}
+            loading={invite.isPending}
+            onClick={() => invite.mutate()}
+          >
             Create invitation
           </Button>
+          {!canManage ? (
+            <p className="text-xs text-ink-subtle">Only owners and admins can invite members.</p>
+          ) : null}
 
           {inviteResult ? (
             <div className="rounded-lg border border-line bg-surface-sunken p-3 text-[13px]">
               <p className="font-medium text-ink">Invitation link</p>
               <code className="mt-1 block break-all text-xs">{inviteResult.acceptUrl}</code>
+              <div className="mt-2">
+                <CopyButton value={inviteResult.acceptUrl} label="Copy invitation link" />
+              </div>
               <p className="mt-2 text-ink-muted">
                 {inviteResult.emailed
                   ? 'The invitation email was accepted by the provider.'
@@ -537,6 +566,8 @@ function AuditTab() {
         rows={query.data?.items ?? []}
         getRowKey={(row) => row.id}
         loading={query.isLoading}
+        error={query.error ? 'The audit log could not be loaded.' : null}
+        onRetry={() => void query.refetch()}
         columns={[
           { key: 'action', header: 'Action', render: (row) => <span className="capitalize">{row.action.replace(/[._]/g, ' ')}</span> },
           { key: 'entity', header: 'Entity', render: (row) => row.entityType },
@@ -555,7 +586,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <dt className="text-xs text-ink-subtle">{label}</dt>
-      <dd className="text-ink">{value}</dd>
+      <dd className="break-words text-ink">{value}</dd>
     </div>
   );
 }

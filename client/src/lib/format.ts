@@ -17,9 +17,21 @@ export function formatAmount(minor: number, currency: string): string {
   return `${formatMinorAsDecimal(minor, currency)} ${currency.toUpperCase()}`;
 }
 
+/**
+ * Date-only ISO strings (`2026-12-15`) are calendar dates, not instants.
+ * Parsing them as local dates keeps them from shifting a day in negative
+ * UTC offsets.
+ */
+function toDate(value: string | Date): Date {
+  if (value instanceof Date) return value;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return new Date(value);
+}
+
 export function formatDate(value: string | Date | null | undefined): string {
   if (!value) return '—';
-  const date = typeof value === 'string' ? new Date(value) : value;
+  const date = toDate(value);
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }

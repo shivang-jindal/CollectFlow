@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { formatMinorAsDecimal } from '@collectflow/shared';
 
@@ -67,7 +68,7 @@ export function MetricCard({
       <p className="tabular text-2xl font-semibold text-ink">{value}</p>
       {trend ? (
         <p className="text-xs text-ink-muted">
-          <span className={trend.value >= 0 ? 'text-[color:var(--color-success)]' : 'text-[color:var(--color-danger)]'}>
+          <span className={trend.value >= 0 ? 'text-success' : 'text-danger'}>
             {trend.value >= 0 ? '+' : ''}
             {trend.value.toFixed(1)}%
           </span>{' '}
@@ -131,6 +132,7 @@ export function DataTable<T>({
   sort,
   onSortChange,
   rowHref,
+  rowLabel,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -143,6 +145,8 @@ export function DataTable<T>({
   sort?: { key: string; order: 'asc' | 'desc' };
   onSortChange?: (key: string) => void;
   rowHref?: (row: T) => string | null;
+  /** Accessible name for the mobile "open" link, e.g. the invoice number. */
+  rowLabel?: (row: T) => string;
 }) {
   if (loading) return <TableSkeleton columns={columns.length} />;
   if (error) return <div className="p-4"><ErrorState message={error} {...(onRetry ? { onRetry } : {})} /></div>;
@@ -178,9 +182,7 @@ export function DataTable<T>({
                         className="inline-flex items-center gap-1 rounded hover:text-ink"
                       >
                         {column.header}
-                        <span aria-hidden="true" className="text-[10px]">
-                          {isSorted ? (sort!.order === 'asc' ? '▲' : '▼') : '↕'}
-                        </span>
+                        <SortIcon order={isSorted ? sort!.order : undefined} />
                       </button>
                     ) : (
                       column.header
@@ -210,38 +212,49 @@ export function DataTable<T>({
         </table>
       </div>
 
-      {/* Mobile: responsive list cards (Part A / A6). */}
+      {/* Mobile: responsive list cards (Part A / A6). The row itself is never a
+          link wrapper, so cells that contain links or controls stay valid HTML. */}
       <ul className="flex flex-col divide-y divide-line md:hidden">
         {rows.map((row) => {
           const href = rowHref?.(row) ?? null;
           return (
             <li key={getRowKey(row)} className="px-4 py-3">
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+                {columns.map((column) => (
+                  <div key={column.key} className={column.hideOnMobile ? 'hidden' : 'contents'}>
+                    <dt className="text-xs text-ink-subtle">{column.header}</dt>
+                    <dd className="text-[13px] text-ink">{column.render(row)}</dd>
+                  </div>
+                ))}
+              </dl>
               {href ? (
-                <a href={href} className="block no-underline">
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-                    {columns.map((column) => (
-                      <div key={column.key} className={column.hideOnMobile ? 'hidden' : 'contents'}>
-                        <dt className="text-xs text-ink-subtle">{column.header}</dt>
-                        <dd className="text-[13px] text-ink">{column.render(row)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </a>
-              ) : (
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-                  {columns.map((column) => (
-                    <div key={column.key} className={column.hideOnMobile ? 'hidden' : 'contents'}>
-                      <dt className="text-xs text-ink-subtle">{column.header}</dt>
-                      <dd className="text-[13px] text-ink">{column.render(row)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+                <Link
+                  to={href}
+                  className="mt-2 inline-block text-[13px] font-medium no-underline"
+                  aria-label={`Open ${rowLabel?.(row) ?? 'record'}`}
+                >
+                  View details
+                </Link>
+              ) : null}
             </li>
           );
         })}
       </ul>
     </>
+  );
+}
+
+function SortIcon({ order }: { order?: 'asc' | 'desc' }) {
+  return (
+    <svg className="h-3 w-3 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      {order === 'asc' ? (
+        <path d="m6 12 4-4 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      ) : order === 'desc' ? (
+        <path d="m6 8 4 4 4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      ) : (
+        <path d="m6 5 4 4 4-4M6 11l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" opacity=".5" />
+      )}
+    </svg>
   );
 }
 
@@ -307,7 +320,7 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
         window.setTimeout(() => setState('idle'), 2500);
       }}
     >
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
+      <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}</span>
     </Button>
   );
 }
@@ -345,7 +358,7 @@ export function BarChart({
         {data.map((entry) => {
           const height = Math.max(2, Math.round((entry.valueMinor / max) * 100));
           return (
-            <li key={entry.label} className="flex flex-1 flex-col items-center gap-1">
+            <li key={entry.label} className="flex h-full flex-1 flex-col justify-end">
               <span className="w-full rounded-t bg-brand-500" style={{ height: `${height}%` }} />
             </li>
           );

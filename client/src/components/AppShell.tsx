@@ -64,8 +64,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           end={false}
           className={({ isActive }) =>
             classNames(
-              'flex items-center gap-3 rounded-none border-l-4 border-transparent px-3 py-2.5 text-[13px] font-semibold no-underline transition-colors',
-              isActive ? 'border-brand-500 bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-white hover:text-ink',
+              'flex items-center gap-3 rounded-md px-3 py-2.5 text-[13px] font-semibold no-underline transition-colors',
+              isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
             )
           }
         >
@@ -84,7 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Desktop sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface-raised lg:flex">
-        <Brand organizationName={activeOrganization?.organizationName ?? 'CollectFlow'} />
+        <Brand organizationName={activeOrganization?.organizationName ?? 'CollectFlow'} to={`${base}/dashboard`} />
         {navigation}
         <footer className="border-t border-line p-4 text-xs text-ink-subtle">
           CollectFlow tracks invoices and payments. It is not a bank or payment processor.
@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface-raised/95 px-5 py-3 backdrop-blur">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface-raised px-5 py-3">
           <Button
             variant="ghost"
             size="sm"
@@ -130,7 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
 
-        <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-5 py-8 sm:px-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-5 py-8 sm:px-8">
           {children}
         </main>
       </div>
@@ -138,17 +138,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Brand({ organizationName }: { organizationName: string }) {
+function Brand({ organizationName, to }: { organizationName: string; to: string }) {
   return (
-    <div className="flex items-center gap-2 px-4 py-4">
-      <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-brand-500 text-white">
+    <Link to={to} className="flex items-center gap-2 px-4 py-4 no-underline">
+      <span className="flex h-9 w-9 items-center justify-center rounded-md bg-accent text-on-accent">
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M5 5h10l4 4v10H5zM15 5v4h4" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M8 13h7M8 16h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
       </span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-bold text-ink">CollectFlow</span>
-        <span className="block truncate text-xs text-brand-700">{organizationName} · receivables studio</span>
+        <span className="block truncate text-xs text-ink-muted">{organizationName}</span>
       </span>
-    </div>
+    </Link>
   );
 }
 
@@ -187,7 +187,7 @@ function OrganizationSwitcher({
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        className="flex items-center gap-2 rounded-lg border border-line-strong bg-white px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-surface-sunken"
+        className="flex items-center gap-2 rounded-md border border-line-strong bg-surface-raised px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-surface-sunken"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -198,7 +198,7 @@ function OrganizationSwitcher({
         </svg>
       </button>
       {open ? (
-        <ul role="listbox" className="card absolute left-0 top-full z-40 mt-1 w-64 p-1 shadow-[var(--shadow-pop)]">
+        <ul role="listbox" aria-label="Organizations" className="card absolute left-0 top-full z-40 mt-1 w-64 p-1 shadow-[var(--shadow-pop)]">
           {memberships.map((membership) => (
             <li key={membership.organizationId}>
               <button
@@ -264,7 +264,7 @@ function ProfileMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-ink hover:bg-surface-sunken"
+        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-ink hover:bg-surface-sunken"
       >
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-100 text-[11px] font-semibold text-brand-700">
           {(name || email || '?').slice(0, 1).toUpperCase()}

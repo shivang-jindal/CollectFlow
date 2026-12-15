@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
 import { DataTable, StatusBadge } from '../components/patterns';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader } from '../components/ui';
+import { Badge, Button, buttonClass, Card, EmptyState, ErrorState, Field, Input, PageHeader } from '../components/ui';
 import { api, apiDownload, ApiError } from '../lib/api';
 import { addDaysIso, formatDate, formatMoney, todayIso } from '../lib/format';
 import { usePermission } from '../lib/session';
@@ -81,6 +81,7 @@ export function CustomerDetailPage() {
   const [to, setTo] = useState(todayIso());
   const [applied, setApplied] = useState({ from: addDaysIso(todayIso(), -90), to: todayIso() });
   const [statementError, setStatementError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
   const query = useQuery({
     queryKey: ['customer', organizationId, customerId],
@@ -101,14 +102,17 @@ export function CustomerDetailPage() {
 
   const downloadStatement = () => {
     setStatementError(null);
+    setDownloading(true);
     void apiDownload(
       `/${organizationId}/customers/${customerId}/statement.csv?from=${applied.from}&to=${applied.to}`,
       'statement.csv',
-    ).catch((error: unknown) =>
-      setStatementError(
-        error instanceof ApiError ? error.message : 'The statement could not be downloaded.',
-      ),
-    );
+    )
+      .catch((error: unknown) =>
+        setStatementError(
+          error instanceof ApiError ? error.message : 'The statement could not be downloaded.',
+        ),
+      )
+      .finally(() => setDownloading(false));
   };
 
   if (query.isLoading) {
@@ -149,8 +153,8 @@ export function CustomerDetailPage() {
         }
         description={data.customer.legalName ?? undefined}
         actions={
-          <Link to={`/${organizationId}/invoices/new`}>
-            <Button variant="primary">New invoice</Button>
+          <Link to={`/${organizationId}/invoices/new`} className={buttonClass({ variant: 'primary' })}>
+            New invoice
           </Link>
         }
       />
@@ -163,11 +167,16 @@ export function CustomerDetailPage() {
               rows={data.invoices}
               getRowKey={(row) => row.id}
               rowHref={(row) => `/${organizationId}/invoices/${row.id}`}
+              rowLabel={(row) => row.invoiceNumber}
               columns={[
                 {
                   key: 'number',
                   header: 'Invoice',
-                  render: (row) => <span className="font-medium">{row.invoiceNumber}</span>,
+                  render: (row) => (
+                    <Link to={`/${organizationId}/invoices/${row.id}`} className="font-medium no-underline">
+                      {row.invoiceNumber}
+                    </Link>
+                  ),
                 },
                 { key: 'issueDate', header: 'Issued', render: (row) => formatDate(row.issueDate) },
                 { key: 'dueDate', header: 'Due', render: (row) => formatDate(row.dueDate) },
@@ -232,7 +241,7 @@ export function CustomerDetailPage() {
             description="Charges and credits in date order, with an opening and closing balance per currency."
             actions={
               canExport ? (
-                <Button size="sm" onClick={downloadStatement}>
+                <Button size="sm" loading={downloading} onClick={downloadStatement}>
                   Download CSV
                 </Button>
               ) : null
@@ -241,12 +250,19 @@ export function CustomerDetailPage() {
             <div className="mb-4 flex flex-wrap items-end gap-3">
               <Field label="From">
                 {({ id }) => (
-                  <Input id={id} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+                  <Input id={id} type="date" max={to} value={from} onChange={(event) => setFrom(event.target.value)} />
                 )}
               </Field>
               <Field label="To" error={rangeInvalid ? 'The start date cannot be after the end date.' : undefined}>
-                {({ id }) => (
-                  <Input id={id} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+                {({ id, invalid }) => (
+                  <Input
+                    id={id}
+                    invalid={invalid || rangeInvalid}
+                    type="date"
+                    min={from}
+                    value={to}
+                    onChange={(event) => setTo(event.target.value)}
+                  />
                 )}
               </Field>
               <Button
@@ -259,7 +275,7 @@ export function CustomerDetailPage() {
             </div>
 
             {statementError ? (
-              <p role="alert" className="mb-3 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+              <p role="alert" className="mb-3 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
                 {statementError}
               </p>
             ) : null}

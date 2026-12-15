@@ -21,14 +21,14 @@ export function AuthLayout({
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-sm bg-brand-500 text-white shadow-sm">
+            <span className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-on-accent">
               <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" aria-hidden="true"><path d="M5 5h10l4 4v10H5zM15 5v4h4" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M8 13h7M8 16h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
             </span>
             <span className="text-base font-bold tracking-tight text-ink">CollectFlow</span>
           </div>
           <ThemeToggle />
         </div>
-        <Card>
+        <Card bodyClassName="p-0">
           <div className="px-5 py-5">
             <h1 className="text-lg">{title}</h1>
             {description ? <p className="mt-1 text-[13px] text-ink-muted">{description}</p> : null}
@@ -47,7 +47,7 @@ export function AuthLayout({
 export function FormError({ message }: { message?: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+    <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
       {message}
     </p>
   );

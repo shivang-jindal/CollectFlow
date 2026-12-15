@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { calculateInvoiceTotals, formatMinorAsDecimal, SUPPORTED_CURRENCIES as CURRENCIES } from '@collectflow/shared';
 
-import { Button, Card, Checkbox, Field, Input, PageHeader, Select, Textarea } from '../components/ui';
+import { Button, Card, Checkbox, ErrorState, Field, Input, PageHeader, Select, Textarea } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { api, ApiError } from '../lib/api';
 import { addDaysIso, formatMoney, todayIso } from '../lib/format';
@@ -46,6 +46,28 @@ const newLine = (): LineItemDraft => ({
   discountMinor: 0,
   taxRateBasisPoints: 0,
 });
+
+function lineErrors(item: LineItemDraft): {
+  description?: string;
+  quantity?: string;
+  unitPrice?: string;
+  taxRate?: string;
+} {
+  const quantity = Number(item.quantity);
+  const unitPrice = Number(item.unitPrice);
+  return {
+    ...(item.description.trim() === '' ? { description: 'Enter a description for this line.' } : {}),
+    ...(item.quantity.trim() === '' || !Number.isFinite(quantity) || quantity <= 0
+      ? { quantity: 'Enter a quantity greater than zero.' }
+      : {}),
+    ...(item.unitPrice.trim() === '' || !Number.isFinite(unitPrice) || unitPrice < 0
+      ? { unitPrice: 'Enter a price of zero or more.' }
+      : {}),
+    ...(!Number.isFinite(item.taxRateBasisPoints) || item.taxRateBasisPoints < 0
+      ? { taxRate: 'Enter a tax rate of zero or more.' }
+      : {}),
+  };
+}
 
 export function InvoiceEditorPage() {
   const { organizationId, invoiceId } = useParams();
@@ -182,6 +204,42 @@ export function InvoiceEditorPage() {
     setItems((current) => current.map((item) => (item.key === key ? { ...item, ...patch } : item)));
 
   const editingLocked = existing.data ? existing.data.invoice.status !== 'draft' : false;
+  const hasLineErrors = items.some((item) => Object.keys(lineErrors(item)).length > 0);
+  const saveDisabledReason = editingLocked
+    ? 'This invoice is no longer a draft.'
+    : !customerId
+      ? 'Select a customer to save this invoice.'
+      : hasLineErrors
+        ? 'Fix the highlighted line items first.'
+        : null;
+
+  if (isEdit && existing.error) {
+    return (
+      <>
+        <PageHeader title="Edit invoice" />
+        <ErrorState
+          message="This invoice could not be loaded for editing."
+          onRetry={() => void existing.refetch()}
+        />
+      </>
+    );
+  }
+
+  if (isEdit && existing.isLoading) {
+    return (
+      <>
+        <PageHeader title="Edit invoice" />
+        <Card>
+          <div className="space-y-2" role="status" aria-live="polite">
+            <span className="sr-only">Loading invoice…</span>
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="h-8 animate-pulse rounded bg-surface-sunken" aria-hidden="true" />
+            ))}
+          </div>
+        </Card>
+      </>
+    );
+  }
 
   return (
     <>
@@ -198,7 +256,7 @@ export function InvoiceEditorPage() {
       />
 
       {editingLocked ? (
-        <div className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] text-[color:var(--color-warning)]">
+        <div className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] text-warning">
           This invoice has already been sent, so its financial values cannot be edited. Void it and issue a
           corrected invoice instead - the original stays in the audit trail.
         </div>
@@ -216,12 +274,17 @@ export function InvoiceEditorPage() {
         <div className="space-y-4 lg:col-span-2">
           <Card title="Invoice details">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Customer" required className="sm:col-span-2">
+              <Field
+                label="Customer"
+                required
+                className="sm:col-span-2"
+                error={customers.error ? 'The customer list could not be loaded.' : undefined}
+              >
                 {({ id, describedBy, invalid }) => (
                   <Select
                     id={id}
                     aria-describedby={describedBy}
-                    invalid={invalid}
+                    invalid={invalid || Boolean(customers.error)}
                     required
                     value={customerId}
                     onChange={(event) => setCustomerId(event.target.value)}
@@ -315,74 +378,105 @@ export function InvoiceEditorPage() {
             }
           >
             <div className="space-y-3">
-              {items.map((item, index) => (
-                <div key={item.key} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-12">
-                  <div className="sm:col-span-6">
-                    <label htmlFor={`item-${item.key}-description`} className="mb-1 block text-[13px] font-medium text-ink">
-                      Description
-                    </label>
-                    <Input
-                      id={`item-${item.key}-description`}
-                      value={item.description}
-                      onChange={(event) => updateItem(item.key, { description: event.target.value })}
-                      required
-                      disabled={editingLocked}
-                    />
+              {items.map((item, index) => {
+                const errors = lineErrors(item);
+                return (
+                  <div key={item.key} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-12">
+                    <div className="sm:col-span-6">
+                      <label htmlFor={`item-${item.key}-description`} className="mb-1 block text-[13px] font-medium text-ink">
+                        Description
+                      </label>
+                      <Input
+                        id={`item-${item.key}-description`}
+                        value={item.description}
+                        onChange={(event) => updateItem(item.key, { description: event.target.value })}
+                        invalid={Boolean(errors.description)}
+                        aria-describedby={errors.description ? `item-${item.key}-description-error` : undefined}
+                        required
+                        disabled={editingLocked}
+                      />
+                      {errors.description ? (
+                        <p id={`item-${item.key}-description-error`} role="alert" className="mt-1 text-xs text-danger">
+                          {errors.description}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`item-${item.key}-quantity`} className="mb-1 block text-[13px] font-medium text-ink">
+                        Qty
+                      </label>
+                      <Input
+                        id={`item-${item.key}-quantity`}
+                        value={item.quantity}
+                        onChange={(event) => updateItem(item.key, { quantity: event.target.value })}
+                        invalid={Boolean(errors.quantity)}
+                        aria-describedby={errors.quantity ? `item-${item.key}-quantity-error` : undefined}
+                        required
+                        disabled={editingLocked}
+                      />
+                      {errors.quantity ? (
+                        <p id={`item-${item.key}-quantity-error`} role="alert" className="mt-1 text-xs text-danger">
+                          {errors.quantity}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`item-${item.key}-price`} className="mb-1 block text-[13px] font-medium text-ink">
+                        Unit price
+                      </label>
+                      <Input
+                        id={`item-${item.key}-price`}
+                        inputMode="decimal"
+                        value={item.unitPrice}
+                        onChange={(event) => updateItem(item.key, { unitPrice: event.target.value })}
+                        invalid={Boolean(errors.unitPrice)}
+                        aria-describedby={errors.unitPrice ? `item-${item.key}-price-error` : undefined}
+                        required
+                        disabled={editingLocked}
+                      />
+                      {errors.unitPrice ? (
+                        <p id={`item-${item.key}-price-error`} role="alert" className="mt-1 text-xs text-danger">
+                          {errors.unitPrice}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="sm:col-span-1">
+                      <label htmlFor={`item-${item.key}-tax`} className="mb-1 block text-[13px] font-medium text-ink">
+                        Tax %
+                      </label>
+                      <Input
+                        id={`item-${item.key}-tax`}
+                        inputMode="numeric"
+                        value={Number.isFinite(item.taxRateBasisPoints) ? item.taxRateBasisPoints / 100 : ''}
+                        onChange={(event) =>
+                          updateItem(item.key, {
+                            taxRateBasisPoints: Math.round(Number(event.target.value || 0) * 100),
+                          })
+                        }
+                        invalid={Boolean(errors.taxRate)}
+                        aria-describedby={errors.taxRate ? `item-${item.key}-tax-error` : undefined}
+                        disabled={editingLocked}
+                      />
+                      {errors.taxRate ? (
+                        <p id={`item-${item.key}-tax-error`} role="alert" className="mt-1 text-xs text-danger">
+                          {errors.taxRate}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex items-end sm:col-span-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Remove line ${index + 1}`}
+                        disabled={items.length === 1 || editingLocked}
+                        onClick={() => setItems((current) => current.filter((row) => row.key !== item.key))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor={`item-${item.key}-quantity`} className="mb-1 block text-[13px] font-medium text-ink">
-                      Qty
-                    </label>
-                    <Input
-                      id={`item-${item.key}-quantity`}
-                      value={item.quantity}
-                      onChange={(event) => updateItem(item.key, { quantity: event.target.value })}
-                      required
-                      disabled={editingLocked}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor={`item-${item.key}-price`} className="mb-1 block text-[13px] font-medium text-ink">
-                      Unit price
-                    </label>
-                    <Input
-                      id={`item-${item.key}-price`}
-                      inputMode="decimal"
-                      value={item.unitPrice}
-                      onChange={(event) => updateItem(item.key, { unitPrice: event.target.value })}
-                      required
-                      disabled={editingLocked}
-                    />
-                  </div>
-                  <div className="sm:col-span-1">
-                    <label htmlFor={`item-${item.key}-tax`} className="mb-1 block text-[13px] font-medium text-ink">
-                      Tax %
-                    </label>
-                    <Input
-                      id={`item-${item.key}-tax`}
-                      inputMode="numeric"
-                      value={item.taxRateBasisPoints / 100}
-                      onChange={(event) =>
-                        updateItem(item.key, {
-                          taxRateBasisPoints: Math.round(Number(event.target.value || 0) * 100),
-                        })
-                      }
-                      disabled={editingLocked}
-                    />
-                  </div>
-                  <div className="flex items-end sm:col-span-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Remove line ${index + 1}`}
-                      disabled={items.length === 1 || editingLocked}
-                      onClick={() => setItems((current) => current.filter((row) => row.key !== item.key))}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Card>
 
@@ -458,7 +552,7 @@ export function InvoiceEditorPage() {
           <Card title="Save">
             <div className="space-y-3">
               {formError ? (
-                <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+                <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
                   {formError}
                 </p>
               ) : null}
@@ -478,11 +572,14 @@ export function InvoiceEditorPage() {
                   type="submit"
                   variant="primary"
                   loading={save.isPending}
-                  disabled={editingLocked || !customerId || items.length === 0}
+                  disabled={Boolean(saveDisabledReason) || items.length === 0}
                   className="w-full"
                 >
                   {isEdit ? 'Save changes' : sendNow ? 'Create and send' : 'Save draft'}
                 </Button>
+                {saveDisabledReason ? (
+                  <p className="text-center text-xs text-ink-subtle">{saveDisabledReason}</p>
+                ) : null}
                 <Button variant="ghost" className="w-full" onClick={() => navigate(-1)}>
                   Cancel
                 </Button>

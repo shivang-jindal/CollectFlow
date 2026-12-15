@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { SUPPORTED_CURRENCIES, createCustomerSchema, type Paginated } from '@collectflow/shared';
@@ -59,6 +59,7 @@ export function CustomersPage() {
   });
 
   const [search, setSearch] = useState(q);
+  useEffect(() => setSearch(q), [q]);
 
   function update(changes: Record<string, string | number | null>) {
     const next = new URLSearchParams(params);
@@ -119,6 +120,18 @@ export function CustomersPage() {
             </Select>
           </div>
           <Button type="submit">Search</Button>
+          {q || status !== 'active' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setSearch('');
+                setParams(new URLSearchParams(), { replace: true });
+              }}
+            >
+              Reset
+            </Button>
+          ) : null}
         </form>
 
         <DataTable
@@ -135,7 +148,9 @@ export function CustomersPage() {
               header: 'Customer',
               render: (row) => (
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{row.name}</span>
+                  <Link to={`/${organizationId}/customers/${row.id}`} className="font-medium no-underline">
+                    {row.name}
+                  </Link>
                   {row.status === 'archived' ? <Badge>Archived</Badge> : null}
                 </span>
               ),
@@ -167,17 +182,35 @@ export function CustomersPage() {
             },
           ]}
           empty={
-            <EmptyState
-              title="No customers yet"
-              description="Add the people and companies you invoice. Customer email addresses are used to send invoices and reminders."
-              action={
-                canManage ? (
-                  <Button variant="primary" onClick={() => setEditorOpen(true)}>
-                    Add a customer
+            q || status !== 'active' ? (
+              <EmptyState
+                title="No customers match these filters"
+                description="Try a different search term or switch the status filter."
+                action={
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSearch('');
+                      setParams(new URLSearchParams(), { replace: true });
+                    }}
+                  >
+                    Clear filters
                   </Button>
-                ) : undefined
-              }
-            />
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No customers yet"
+                description="Add the people and companies you invoice. Customer email addresses are used to send invoices and reminders."
+                action={
+                  canManage ? (
+                    <Button variant="primary" onClick={() => setEditorOpen(true)}>
+                      Add a customer
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
           }
         />
 
@@ -192,6 +225,7 @@ export function CustomersPage() {
       </Card>
 
       <CustomerEditor
+        key={editorOpen ? 'open' : 'closed'}
         open={editorOpen}
         organizationId={organizationId!}
         baseCurrency={activeOrganization?.baseCurrency ?? 'USD'}
@@ -303,7 +337,7 @@ export function CustomerEditor({
     >
       <div className="space-y-4">
         {error ? (
-          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
             {error}
           </p>
         ) : null}

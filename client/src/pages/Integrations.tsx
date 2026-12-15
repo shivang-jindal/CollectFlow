@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { Badge, Button, Card, EmptyState, Field, Input, PageHeader } from '../components/ui';
+import { Badge, Button, Card, ErrorState, Field, Input, PageHeader, Skeleton } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
@@ -28,6 +28,10 @@ export function IntegrationsPage() {
   const toast = useToast();
   const canManage = usePermission('integration.manage');
   const [testEmail, setTestEmail] = useState('');
+  const testEmailError =
+    testEmail !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail)
+      ? 'Enter a valid email address.'
+      : undefined;
 
   const query = useQuery({
     queryKey: ['integrations', organizationId],
@@ -64,9 +68,14 @@ export function IntegrationsPage() {
       />
 
       {query.isLoading ? (
-        <p className="text-[13px] text-ink-muted">Loading integration status…</p>
+        <div className="grid gap-4 lg:grid-cols-2" role="status" aria-live="polite">
+          <span className="sr-only">Loading integration status…</span>
+          {[0, 1].map((index) => (
+            <Skeleton key={index} className="h-64" />
+          ))}
+        </div>
       ) : query.error || !query.data ? (
-        <EmptyState title="Could not load integrations" description="Try reloading the page." />
+        <ErrorState message="The integration status could not be loaded." onRetry={() => void query.refetch()} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {query.data.integrations.map((integration) => (
@@ -79,11 +88,16 @@ export function IntegrationsPage() {
             >
               {integration.provider === 'email_smtp' ? (
                 <div className="mt-3 rounded-lg border border-line bg-surface-sunken p-3">
-                  <Field label="Send a test message to" hint="Only used to verify the provider accepts your mail.">
-                    {({ id, describedBy }) => (
+                  <Field
+                    label="Send a test message to"
+                    hint="Only used to verify the provider accepts your mail."
+                    error={testEmailError}
+                  >
+                    {({ id, describedBy, invalid }) => (
                       <Input
                         id={id}
                         aria-describedby={describedBy}
+                        invalid={invalid || Boolean(testEmailError)}
                         type="email"
                         value={testEmail}
                         onChange={(event) => setTestEmail(event.target.value)}
@@ -93,12 +107,17 @@ export function IntegrationsPage() {
                   <Button
                     className="mt-2"
                     size="sm"
-                    disabled={!canManage || !testEmail || sendTest.isPending}
+                    disabled={!canManage || !testEmail || Boolean(testEmailError) || sendTest.isPending}
                     loading={sendTest.isPending}
                     onClick={() => sendTest.mutate()}
                   >
                     Send test email
                   </Button>
+                  {!canManage ? (
+                    <p className="mt-1 text-xs text-ink-subtle">
+                      Your role cannot send test messages.
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </IntegrationCard>
@@ -161,7 +180,7 @@ function IntegrationCard({
     >
       <div className="space-y-4 text-[13px]">
         {integration.lastErrorMessage ? (
-          <p className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[color:var(--color-danger)]">
+          <p className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-danger">
             {integration.lastErrorMessage}
           </p>
         ) : null}

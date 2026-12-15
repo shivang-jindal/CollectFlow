@@ -13,16 +13,35 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-300',
-  secondary: 'bg-white text-ink border border-line-strong hover:bg-surface-sunken',
+  primary: 'bg-accent text-on-accent hover:bg-accent-hover',
+  secondary: 'bg-surface-raised text-ink border border-line-strong hover:bg-surface-sunken',
   ghost: 'bg-transparent text-ink-muted hover:bg-surface-sunken hover:text-ink',
-  danger: 'bg-danger text-white hover:opacity-90 disabled:opacity-50',
+  danger: 'bg-danger text-on-danger hover:opacity-90',
 };
 
 const SIZES: Record<Size, string> = {
   sm: 'h-8 px-3 text-[13px]',
   md: 'h-10 px-4 text-sm',
 };
+
+/** Shared button styling for links that should look like buttons. */
+export function buttonClass({
+  variant = 'secondary',
+  size = 'md',
+  className,
+}: {
+  variant?: Variant;
+  size?: Size;
+  className?: string;
+} = {}): string {
+  return classNames(
+    'inline-flex items-center justify-center gap-2 rounded-md font-medium no-underline transition-colors',
+    'disabled:cursor-not-allowed disabled:opacity-60',
+    VARIANTS[variant],
+    SIZES[size],
+    className,
+  );
+}
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -41,13 +60,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type="button"
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={classNames(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        VARIANTS[variant],
-        SIZES[size],
-        className,
-      )}
+      className={buttonClass({ variant, size, ...(className ? { className } : {}) })}
       {...rest}
     >
       {loading ? <Spinner /> : icon}
@@ -117,7 +130,7 @@ export function Field({ label, hint, error, required, children, className }: Fie
 }
 
 const controlClass =
-  'w-full rounded-lg border bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-subtle ' +
+  'w-full rounded-md border bg-surface-raised px-3 py-2 text-sm text-ink placeholder:text-ink-subtle ' +
   'disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
@@ -174,7 +187,7 @@ export function Checkbox({
       <input
         id={id}
         type="checkbox"
-        className="mt-0.5 h-4 w-4 rounded border-line-strong text-brand-600 focus-visible:ring-2"
+        className="mt-0.5 h-4 w-4 rounded border-line-strong text-brand-600 accent-[var(--color-brand-600)]"
         aria-describedby={hint ? hintId : undefined}
         {...rest}
       />
@@ -241,7 +254,11 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        {breadcrumb ? <div className="mb-1 text-xs text-ink-subtle">{breadcrumb}</div> : null}
+        {breadcrumb ? (
+          <nav aria-label="Breadcrumb" className="mb-1 text-xs text-ink-subtle">
+            {breadcrumb}
+          </nav>
+        ) : null}
         <h1>{title}</h1>
         {description ? <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">{description}</p> : null}
       </div>
@@ -259,10 +276,10 @@ export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger' |
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: 'bg-surface-sunken text-ink-muted border-line-strong',
   brand: 'bg-brand-50 text-brand-700 border-brand-200',
-  success: 'bg-success-soft text-[color:var(--color-success)] border-transparent',
-  warning: 'bg-warning-soft text-[color:var(--color-warning)] border-transparent',
-  danger: 'bg-danger-soft text-[color:var(--color-danger)] border-transparent',
-  info: 'bg-info-soft text-[color:var(--color-info)] border-transparent',
+  success: 'bg-success-soft text-success border-transparent',
+  warning: 'bg-warning-soft text-warning border-transparent',
+  danger: 'bg-danger-soft text-danger border-transparent',
+  info: 'bg-info-soft text-info border-transparent',
 };
 
 /**
@@ -336,7 +353,7 @@ export function ErrorState({
       role="alert"
       className="flex flex-col items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft px-6 py-8 text-center"
     >
-      <WarningIcon className="h-5 w-5 text-[color:var(--color-danger)]" />
+      <WarningIcon className="h-5 w-5 text-danger" />
       <div className="max-w-md space-y-1">
         <h3>{title}</h3>
         <p className="text-[13px] text-ink-muted">{message}</p>
@@ -356,14 +373,17 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; columns?: number }) {
   return (
-    <div className="space-y-2 p-4" aria-hidden="true">
-      {Array.from({ length: rows }, (_, rowIndex) => (
-        <div key={rowIndex} className="flex gap-3">
-          {Array.from({ length: columns }, (_, columnIndex) => (
-            <Skeleton key={columnIndex} className={columnIndex === 0 ? 'h-4 w-1/4' : 'h-4 flex-1'} />
-          ))}
-        </div>
-      ))}
+    <div role="status" aria-live="polite" className="p-4">
+      <span className="sr-only">Loading…</span>
+      <div className="space-y-2" aria-hidden="true">
+        {Array.from({ length: rows }, (_, rowIndex) => (
+          <div key={rowIndex} className="flex gap-3">
+            {Array.from({ length: columns }, (_, columnIndex) => (
+              <Skeleton key={columnIndex} className={columnIndex === 0 ? 'h-4 w-1/4' : 'h-4 flex-1'} />
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

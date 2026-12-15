@@ -72,9 +72,16 @@ export function CreateOrganizationPage() {
     ? TIMEZONES
     : [form.timezone, ...TIMEZONES];
 
+  const errorMessage =
+    mutation.error instanceof ApiError
+      ? mutation.error.message
+      : mutation.error
+        ? 'The workspace could not be created. Check your connection and try again.'
+        : null;
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface-sunken px-4 py-10">
-      <Card className="w-full max-w-lg">
+      <Card className="w-full max-w-lg" bodyClassName="p-0">
         <div className="px-5 py-5">
           <h1 className="text-lg">Set up your business workspace</h1>
           <p className="mt-1 text-[13px] text-ink-muted">
@@ -91,16 +98,11 @@ export function CreateOrganizationPage() {
             }}
             noValidate
           >
-            <p
-              role="alert"
-              className={
-                mutation.error instanceof ApiError
-                  ? 'rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]'
-                  : 'hidden'
-              }
-            >
-              {mutation.error instanceof ApiError ? mutation.error.message : ''}
-            </p>
+            {errorMessage ? (
+              <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
+                {errorMessage}
+              </p>
+            ) : null}
 
             <Field label="Business name" required error={errors.name?.[0]}>
               {({ id, describedBy, invalid }) => (

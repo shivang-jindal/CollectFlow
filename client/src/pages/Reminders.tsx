@@ -6,7 +6,7 @@ import type { Paginated } from '@collectflow/shared';
 
 import { DataTable, Pagination, StatusBadge } from '../components/patterns';
 import { useToast } from '../components/Toast';
-import { Badge, Card, Checkbox, EmptyState, ErrorState, PageHeader, Skeleton } from '../components/ui';
+import { Badge, Card, Checkbox, EmptyState, ErrorState, PageHeader, Skeleton, TableSkeleton } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { usePermission } from '../lib/session';
@@ -126,7 +126,7 @@ export function RemindersPage() {
       />
 
       {!emailReady ? (
-        <div className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] text-[color:var(--color-warning)]">
+        <div className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] text-warning">
           <strong>Email is not configured.</strong> {data.email.detail} Reminders will be scheduled and logged, but no
           message will leave the system. Invoices can still be downloaded as PDF.
         </div>
@@ -138,8 +138,8 @@ export function RemindersPage() {
             <Checkbox
               label="Pause all reminders"
               hint="Nothing is queued or sent while this is on. Existing invoices keep their status."
-              checked={data.settings?.remindersPaused ?? true}
-              disabled={!canManage || togglePause.isPending}
+              checked={data.settings?.remindersPaused ?? false}
+              disabled={!canManage || !data.settings || togglePause.isPending}
               onChange={(event) => togglePause.mutate(event.target.checked)}
             />
 
@@ -158,6 +158,7 @@ export function RemindersPage() {
                   </div>
                   <Checkbox
                     label={rule.enabled ? 'On' : 'Off'}
+                    aria-label={`${rule.name} reminder`}
                     checked={rule.enabled}
                     disabled={!canManage || toggleRule.isPending}
                     onChange={() => toggleRule.mutate(rule)}
@@ -181,7 +182,11 @@ export function RemindersPage() {
         </Card>
 
         <Card title="Email outbox" description={outbox.data?.note}>
-          {outbox.data && outbox.data.messages.length > 0 ? (
+          {outbox.isLoading ? (
+            <TableSkeleton rows={3} columns={3} />
+          ) : outbox.error ? (
+            <ErrorState message="The email outbox could not be loaded." onRetry={() => void outbox.refetch()} />
+          ) : outbox.data && outbox.data.messages.length > 0 ? (
             <DataTable
               caption="Email outbox"
               rows={outbox.data.messages}
@@ -230,6 +235,8 @@ export function RemindersPage() {
           rows={logs.data?.items ?? []}
           getRowKey={(row) => String(row.id)}
           loading={logs.isLoading}
+          error={logs.error ? 'The reminder history could not be loaded.' : null}
+          onRetry={() => void logs.refetch()}
           columns={[
             { key: 'status', header: 'Status', render: (row) => <Badge>{String(row.status)}</Badge> },
             { key: 'scheduledFor', header: 'Scheduled', render: (row) => formatDateTime(String(row.scheduledFor)) },

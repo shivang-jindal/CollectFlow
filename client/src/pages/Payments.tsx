@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   EmptyState,
   Field,
   Input,
@@ -107,6 +108,14 @@ export function PaymentsPage() {
               ))}
             </Select>
           </div>
+          {status !== 'all' || method ? (
+            <Button
+              variant="ghost"
+              onClick={() => update({ status: null, method: null, page: null })}
+            >
+              Reset
+            </Button>
+          ) : null}
         </div>
 
         <DataTable
@@ -142,7 +151,7 @@ export function PaymentsPage() {
                 <span className="tabular text-ink-muted">
                   {formatMoney(row.allocatedMinor, row.currency)}
                   {row.unallocatedMinor > 0 ? (
-                    <span className="ml-1 text-xs text-[color:var(--color-warning)]">
+                    <span className="ml-1 text-xs text-warning">
                       {formatMoney(row.unallocatedMinor, row.currency)} unapplied
                     </span>
                   ) : null}
@@ -172,17 +181,29 @@ export function PaymentsPage() {
             },
           ]}
           empty={
-            <EmptyState
-              title="No payments recorded"
-              description="Record a bank transfer, cash or cheque payment once the money has actually arrived."
-              action={
-                canRecord ? (
-                  <Button variant="primary" onClick={() => setRecordOpen(true)}>
-                    Record a payment
+            status !== 'all' || method ? (
+              <EmptyState
+                title="No payments match these filters"
+                description="Try a different status or method, or clear the filters."
+                action={
+                  <Button variant="secondary" onClick={() => update({ status: null, method: null, page: null })}>
+                    Clear filters
                   </Button>
-                ) : undefined
-              }
-            />
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No payments recorded"
+                description="Record a bank transfer, cash or cheque payment once the money has actually arrived."
+                action={
+                  canRecord ? (
+                    <Button variant="primary" onClick={() => setRecordOpen(true)}>
+                      Record a payment
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
           }
         />
 
@@ -192,6 +213,7 @@ export function PaymentsPage() {
       </Card>
 
       <RecordUnallocatedPayment
+        key={recordOpen ? 'open' : 'closed'}
         open={recordOpen}
         onClose={() => setRecordOpen(false)}
         organizationId={organizationId!}
@@ -220,6 +242,14 @@ function RecordUnallocatedPayment({
   const [reference, setReference] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const parsedAmount = Number(amount);
+  const amountMinor = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
+  const amountError =
+    amount.trim() !== '' && (!Number.isFinite(parsedAmount) || parsedAmount <= 0)
+      ? 'Enter an amount greater than zero.'
+      : undefined;
+  const dateError = paidAt > todayIso() ? 'The date received cannot be in the future.' : undefined;
 
   const customers = useQuery({
     queryKey: ['customer-options', organizationId],
@@ -261,7 +291,9 @@ function RecordUnallocatedPayment({
           <Button
             variant="primary"
             loading={mutation.isPending}
-            disabled={!customerId || !confirmed || Number(amount) <= 0}
+            disabled={
+              !customerId || !confirmed || amountMinor <= 0 || Boolean(amountError) || Boolean(dateError)
+            }
             onClick={() => {
               setError(null);
               mutation.mutate();
@@ -274,7 +306,7 @@ function RecordUnallocatedPayment({
     >
       <div className="space-y-4">
         {error ? (
-          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
             {error}
           </p>
         ) : null}
@@ -302,9 +334,9 @@ function RecordUnallocatedPayment({
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Amount" required hint={`In ${currency}`}>
+          <Field label="Amount" required hint={`In ${currency}`} error={amountError}>
             {({ id, describedBy, invalid }) => (
-              <Input id={id} aria-describedby={describedBy} invalid={invalid} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+              <Input id={id} aria-describedby={describedBy} invalid={invalid || Boolean(amountError)} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
             )}
           </Field>
           <Field label="Currency" required>
@@ -326,7 +358,7 @@ function RecordUnallocatedPayment({
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Method" required>
             {({ id, describedBy }) => (
-              <Select id={id} aria-describedby={describedBy} value={method} onChange={(event) => setMethod(event.target.value)}>
+              <Select id={id} aria-describedby={describedBy} className="capitalize" value={method} onChange={(event) => setMethod(event.target.value)}>
                 {PAYMENT_METHODS.filter((value) => value !== 'provider').map((value) => (
                   <option key={value} value={value}>
                     {value.replace(/_/g, ' ')}
@@ -335,9 +367,9 @@ function RecordUnallocatedPayment({
               </Select>
             )}
           </Field>
-          <Field label="Date received" required>
-            {({ id, describedBy }) => (
-              <Input id={id} aria-describedby={describedBy} type="date" max={todayIso()} value={paidAt} onChange={(event) => setPaidAt(event.target.value)} />
+          <Field label="Date received" required error={dateError}>
+            {({ id, describedBy, invalid }) => (
+              <Input id={id} aria-describedby={describedBy} invalid={invalid || Boolean(dateError)} type="date" max={todayIso()} value={paidAt} onChange={(event) => setPaidAt(event.target.value)} />
             )}
           </Field>
         </div>
@@ -348,10 +380,11 @@ function RecordUnallocatedPayment({
           )}
         </Field>
 
-        <label className="flex items-start gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-line-strong" />
-          <span>I confirm the funds were actually received.</span>
-        </label>
+        <Checkbox
+          label="I confirm the funds were actually received."
+          checked={confirmed}
+          onChange={(event) => setConfirmed(event.target.checked)}
+        />
       </div>
     </Modal>
   );

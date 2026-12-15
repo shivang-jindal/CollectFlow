@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { addDaysIso, todayIso } from '@collectflow/shared';
 
 import { BarChart, CurrencyAmounts, DataTable, DefinitionList, MetricCard, StatusBadge } from '../components/patterns';
-import { Button, Card, EmptyState, ErrorState, PageHeader, Skeleton } from '../components/ui';
+import { buttonClass, Card, EmptyState, ErrorState, PageHeader, Select, Skeleton } from '../components/ui';
 import { api } from '../lib/api';
 import { formatDate, formatMoney } from '../lib/format';
 import { useSession } from '../lib/session';
@@ -107,24 +107,26 @@ export function DashboardPage() {
         title="Dashboard"
         description={`${activeOrganization?.organizationName ?? 'Workspace'} · ${formatDate(data.range.from)} to ${formatDate(data.range.to)}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="dashboard-range" className="text-[13px] text-ink-muted">
               Period
             </label>
-            <select
-              id="dashboard-range"
-              value={range}
-              onChange={(event) => setRange(event.target.value)}
-              className="h-9 rounded-lg border border-line-strong bg-white px-2 text-[13px]"
-            >
-              {RANGES.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <Link to={`/${organizationId}/invoices/new`}>
-              <Button variant="primary">New invoice</Button>
+            <div className="w-44">
+              <Select
+                id="dashboard-range"
+                value={range}
+                onChange={(event) => setRange(event.target.value)}
+                className="h-10 py-1.5 text-[13px]"
+              >
+                {RANGES.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <Link to={`/${organizationId}/invoices/new`} className={buttonClass({ variant: 'primary' })}>
+              New invoice
             </Link>
           </div>
         }
@@ -136,12 +138,12 @@ export function DashboardPage() {
             title="Nothing recorded yet"
             description="CollectFlow starts empty on purpose. Add a customer, then create your first invoice to see outstanding balances and collections here."
             action={
-              <div className="flex gap-2">
-                <Link to={`/${organizationId}/customers`}>
-                  <Button variant="primary">Add a customer</Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Link to={`/${organizationId}/customers`} className={buttonClass({ variant: 'primary' })}>
+                  Add a customer
                 </Link>
-                <Link to={`/${organizationId}/invoices/new`}>
-                  <Button variant="secondary">Create an invoice</Button>
+                <Link to={`/${organizationId}/invoices/new`} className={buttonClass()}>
+                  Create an invoice
                 </Link>
               </div>
             }
@@ -149,16 +151,17 @@ export function DashboardPage() {
         </Card>
       ) : (
         <>
-          <div className="dashboard-hero mb-5 flex flex-wrap items-end justify-between gap-5 p-5 sm:p-7">
+          <div className="card mb-5 flex flex-wrap items-center justify-between gap-4 p-5">
             <div>
-              <p className="dashboard-kicker">Receivables studio</p>
-              <h2 className="mt-2 text-2xl">Turn open invoices into clear next steps.</h2>
-              <p className="mt-2 max-w-xl text-sm text-ink-muted">
-                {data.overdueCount > 0 ? `${data.overdueCount} overdue invoice${data.overdueCount === 1 ? '' : 's'} need follow-up.` : 'Your follow-up queue is clear.'}
+              <h2>Receivables</h2>
+              <p className="mt-1 text-sm text-ink-muted">
+                {data.overdueCount > 0
+                  ? `${data.overdueCount} overdue invoice${data.overdueCount === 1 ? '' : 's'} need follow-up.`
+                  : 'Your follow-up queue is clear.'}
               </p>
             </div>
-            <Link to={`/${organizationId}/invoices/new`}>
-              <Button variant="primary">Create invoice →</Button>
+            <Link to={`/${organizationId}/invoices/new`} className={buttonClass({ variant: 'primary' })}>
+              Create invoice
             </Link>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -231,10 +234,8 @@ export function DashboardPage() {
             <Card
               title="Recent invoices"
               actions={
-                <Link to={`/${organizationId}/invoices`}>
-                  <Button size="sm" variant="ghost">
-                    View all
-                  </Button>
+                <Link to={`/${organizationId}/invoices`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                  View all
                 </Link>
               }
             >
@@ -267,10 +268,8 @@ export function DashboardPage() {
             <Card
               title="Recent payments"
               actions={
-                <Link to={`/${organizationId}/payments`}>
-                  <Button size="sm" variant="ghost">
-                    View all
-                  </Button>
+                <Link to={`/${organizationId}/payments`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                  View all
                 </Link>
               }
             >
