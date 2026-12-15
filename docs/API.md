@@ -469,6 +469,8 @@ storage.
 | `GET` | `/customers/options?q=` | any member |
 | `POST` | `/customers` | `customer.manage` |
 | `GET` | `/customers/:customerId` | any member |
+| `GET` | `/customers/:customerId/statement?from=&to=` | any member |
+| `GET` | `/customers/:customerId/statement.csv?from=&to=` | `report.export` |
 | `PATCH` | `/customers/:customerId` | `customer.manage` |
 | `POST` | `/customers/:customerId/reminder-opt-out` | `customer.manage` |
 | `POST` | `/customers/:customerId/archive` | `customer.manage` |
@@ -486,11 +488,10 @@ case-insensitive, `%`/`_` escaped), `status` (`active` default | `archived` |
 `CustomerListItem` = `{ id, name, legalName, email, phone, currency,
 taxIdentifier, status, outstandingMinor, invoiceCount, createdAt }`.
 
-`outstandingMinor` sums non-void invoices with a positive balance. **It is not
-currency-safe on this endpoint**: it is one integer across every currency on the
-customer. `outstandingByCurrency` on the detail endpoint is the authoritative,
-per-currency figure. Do not treat the list column as a money total when a
-customer has more than one currency.
+`outstandingMinor` sums non-void invoices with a positive balance **in the
+workspace base currency only**. Amounts in other currencies are not added to it
+(CollectFlow never sums across currencies); `outstandingByCurrency` on the
+detail endpoint is the full picture.
 
 ### `GET /customers/options?q=`
 
@@ -534,6 +535,44 @@ be invoiced (`422`).
 
 Request `{ "optedOut": boolean }`. Returns `{ "reminderOptOut": boolean }`.
 While `true`, the reminder scheduler skips this customer and counts the skip.
+
+### `GET /customers/:customerId/statement?from=&to=`
+
+A customer account statement for a date range. Both dates are optional ISO
+dates; the server defaults to the current year to date. An inverted range is a
+`400 VALIDATION_ERROR`, not silently swapped.
+
+Invoices are charges on their issue date, payments are credits on their payment
+date, and refunds/reversals/chargebacks are charges again. Void and draft
+invoices are excluded. The opening balance covers everything before `from`, so
+`opening + charges - payments = closing` for every currency.
+
+```json
+{
+  "customer": { "id", "name", "legalName", "email", "currency", "status" },
+  "range": { "from": "2025-02-01", "to": "2025-12-31" },
+  "openingByCurrency": [ { "currency": "USD", "amountMinor": 70000 } ],
+  "closingByCurrency": [ { "currency": "USD", "amountMinor": 105000 } ],
+  "totalsByCurrency": [ { "currency": "USD", "invoicedMinor": 50000,
+                          "paidMinor": 20000, "adjustedMinor": 5000 } ],
+  "entries": [ { "id", "type": "invoice" | "payment" | "adjustment", "date",
+                 "description", "reference", "currency", "debitMinor",
+                 "creditMinor", "invoiceId?", "paymentId?" } ],
+  "excluded": { "voidInvoices": 1, "draftInvoices": 0 },
+  "notes": [ "…" ]
+}
+```
+
+Amounts are kept per currency and are never converted or added across
+currencies.
+
+### `GET /customers/:customerId/statement.csv?from=&to=`
+
+The same statement as a formula-escaped CSV, with an opening row, one row per
+entry (running balance) and a closing row per currency. Requires
+`report.export`; each download is written to the audit trail as
+`customer.statement_exported`. Returns `text/csv` with `Content-Disposition`
+and `X-Row-Count` headers.
 
 ---
 

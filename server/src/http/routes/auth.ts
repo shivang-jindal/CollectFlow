@@ -40,11 +40,12 @@ export function authRouter(services: Services): Router {
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skipSuccessfulRequests: true,
-    handler: (_req, res) => {
+    handler: (req, res) => {
       res.status(429).json({
         error: {
           code: 'RATE_LIMITED',
           message: 'Too many failed attempts. Please wait a minute and try again.',
+          requestId: req.requestId,
         },
       });
     },

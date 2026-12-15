@@ -507,5 +507,179 @@ describe('regression: invoice detail agrees with the ledger', () => {
     expect(detail.body.paidMinor).toBe(120000);
     expect(detail.body.balanceMinor).toBe(80000);
     expect(fromList?.balanceMinor).toBe(80000);
+    // The reversal belongs to this invoice and is shown here ...
+    expect(detail.body.adjustments).toHaveLength(1);
+    expect(detail.body.adjustments[0].amountMinor).toBe(80000);
+
+    // ... but an unrelated invoice of the same customer must not inherit it.
+    const other = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({
+        customerId,
+        issueDate: todayIso('UTC'),
+        dueDate: addDaysIso(todayIso('UTC'), 10),
+        currency: 'USD',
+        items: [{ description: 'Unrelated work', quantity: '1', unitPriceMinor: 1000 }],
+        saveAsDraft: true,
+      })
+      .expect(201);
+    const otherDetail = await agentA
+      .get(`/api/v1/${ownerA.organization.id}/invoices/${other.body.invoice.id}`)
+      .expect(200);
+    expect(otherDetail.body.adjustments).toHaveLength(0);
+  });
+});
+
+describe('customer statement', () => {
+  it('reconciles opening balance, activity and closing balance per currency', async () => {
+    const created = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/customers`)
+      .send({ name: 'Statement Customer', email: 'statement@test.local', currency: 'USD' })
+      .expect(201);
+    const customerId = created.body.customer.id as string;
+
+    const invoiceA = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({
+        customerId,
+        issueDate: '2025-01-05',
+        dueDate: '2025-01-20',
+        currency: 'USD',
+        items: [{ description: 'January work', quantity: '1', unitPriceMinor: 100000 }],
+        saveAsDraft: false,
+        sendEmail: false,
+      })
+      .expect(201);
+
+    await agentA
+      .post(`/api/v1/${ownerA.organization.id}/payments/manual`)
+      .send({
+        customerId,
+        amountMinor: 30000,
+        currency: 'USD',
+        method: 'bank_transfer',
+        paidAt: '2025-01-15',
+        fundsReceivedConfirmed: true,
+        allocations: [{ invoiceId: invoiceA.body.invoice.id, amountMinor: 30000 }],
+      })
+      .expect(201);
+
+    const invoiceB = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({
+        customerId,
+        issueDate: '2025-02-05',
+        dueDate: '2025-02-20',
+        currency: 'USD',
+        items: [{ description: 'February work', quantity: '1', unitPriceMinor: 50000 }],
+        saveAsDraft: false,
+        sendEmail: false,
+      })
+      .expect(201);
+
+    const paymentB = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/payments/manual`)
+      .send({
+        customerId,
+        amountMinor: 20000,
+        currency: 'USD',
+        method: 'cash',
+        paidAt: '2025-02-15',
+        fundsReceivedConfirmed: true,
+        allocations: [{ invoiceId: invoiceB.body.invoice.id, amountMinor: 20000 }],
+      })
+      .expect(201);
+
+    await agentA
+      .post(`/api/v1/${ownerA.organization.id}/payments/${paymentB.body.payment.id}/adjustments`)
+      .send({ type: 'reversal', amountMinor: 5000, reason: 'Test reversal' })
+      .expect(200);
+
+    // A void invoice is excluded from every statement figure.
+    const voided = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({
+        customerId,
+        issueDate: '2025-02-10',
+        dueDate: '2025-02-25',
+        currency: 'USD',
+        items: [{ description: 'Voided work', quantity: '1', unitPriceMinor: 99999 }],
+        saveAsDraft: false,
+        sendEmail: false,
+      })
+      .expect(201);
+    await agentA
+      .post(`/api/v1/${ownerA.organization.id}/invoices/${voided.body.invoice.id}/void`)
+      .send({ reason: 'Created by mistake' })
+      .expect(200);
+
+    // A draft is not a receivable and must not appear as a charge either.
+    await agentA
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({
+        customerId,
+        issueDate: '2025-02-12',
+        dueDate: '2025-02-26',
+        currency: 'USD',
+        items: [{ description: 'Draft work', quantity: '1', unitPriceMinor: 7777 }],
+        saveAsDraft: true,
+      })
+      .expect(201);
+
+    const to = todayIso('UTC');
+    const response = await agentA
+      .get(
+        `/api/v1/${ownerA.organization.id}/customers/${customerId}/statement?from=2025-02-01&to=${to}`,
+      )
+      .expect(200);
+
+    // Opening: 100000 invoiced in January minus the 30000 payment.
+    expect(response.body.openingByCurrency).toEqual([{ currency: 'USD', amountMinor: 70000 }]);
+    // Closing: opening + 50000 invoice - 20000 payment + 5000 reversal.
+    expect(response.body.closingByCurrency).toEqual([{ currency: 'USD', amountMinor: 105000 }]);
+    expect(response.body.entries.map((entry: { type: string }) => entry.type)).toEqual([
+      'invoice',
+      'payment',
+      'adjustment',
+    ]);
+    expect(response.body.totalsByCurrency[0]).toMatchObject({
+      currency: 'USD',
+      invoicedMinor: 50000,
+      paidMinor: 20000,
+      adjustedMinor: 5000,
+    });
+    expect(response.body.excluded.voidInvoices).toBe(1);
+    expect(response.body.excluded.draftInvoices).toBe(1);
+
+    const csv = await agentA
+      .get(
+        `/api/v1/${ownerA.organization.id}/customers/${customerId}/statement.csv?from=2025-02-01&to=${to}`,
+      )
+      .expect(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    const text = csv.text as unknown as string;
+    const { header } = parseCsv(text);
+    expect(header).toContain('balance');
+    expect(text).toContain('Opening balance');
+    expect(text).toContain('Closing balance');
+    expect(text).toContain('1050.00');
+  });
+
+  it('rejects an inverted range and hides another tenant customer', async () => {
+    const created = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/customers`)
+      .send({ name: 'Statement Guard', email: 'statement-guard@test.local' })
+      .expect(201);
+    const customerId = created.body.customer.id as string;
+
+    const invalid = await agentA.get(
+      `/api/v1/${ownerA.organization.id}/customers/${customerId}/statement?from=2025-03-01&to=2025-02-01`,
+    );
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+
+    await agentB
+      .get(`/api/v1/${ownerA.organization.id}/customers/${customerId}/statement`)
+      .expect(404);
   });
 });

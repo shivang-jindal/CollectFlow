@@ -261,16 +261,14 @@ in CI. The E2E specs are also unverified here (§1.5). Fix: add
 `npx playwright install --with-deps chromium` + a dev server + `npm run test:e2e`
 as a workflow step.
 
-### 5.3 Login is not rate-limited separately — **gap**
+### 5.3 Invitation and password-reset endpoints have no dedicated limiter — **minor gap**
 
-`AUTH_RATE_LIMIT_MAX` (default 20/min) is wired only to the webhook route.
-`/auth/login`, `/auth/register`, `/auth/password/forgot` and
-`/auth/accept-invitation` are limited only by the global `/api/v1` budget of
-300/min per IP. The specification asks for rate limiting on login, invitation,
-password reset and public endpoints. **Fix:** mount an
-`express-rate-limit` instance with `limit: AUTH_RATE_LIMIT_MAX` on
-`/api/v1/auth`. The limiter, the config field and the env var all exist; only
-the wiring is missing.
+`/auth/register`, `/auth/login` and `/auth/google` share one credential limiter
+(`AUTH_RATE_LIMIT_MAX`, default 20/min per IP; successful requests are not
+counted) and are now covered by `server/tests/auth-rate-limit.test.ts`.
+`/auth/accept-invitation`, `/auth/password/forgot` and `/auth/password/reset`
+are limited only by the global `/api/v1` budget of 300/min per IP. Mounting the
+same limiter on those paths is remaining work.
 
 ### 5.4 No CSRF synchroniser token — **accepted risk**
 
@@ -321,11 +319,14 @@ filter; `buckets[].byCurrency` is always safe. This contradicts the
 "never sum across currencies" rule at the column level and should be fixed by
 returning a per-currency array.
 
-### 5.10 `reminder` and `invoice` adjustment lists are organization-wide — **minor**
+### 5.10 Invoice adjustment list is scoped to the invoice — **fixed**
 
-`GET /invoices/:id` returns **every** `payment_adjustments` row in the
-organization, not only those affecting that invoice. The caller is already
-tenant-scoped so nothing leaks, but the list is broader than the screen needs.
+`GET /invoices/:id` used to return **every** `payment_adjustments` row in the
+organization, not only those affecting that invoice. It now returns only
+adjustments on payments that have an allocation to the invoice. The regression
+assertion is in `server/tests/api.test.ts` ("regression: invoice detail agrees
+with the ledger"): after a partial reversal the invoice shows the adjustment and
+an unrelated invoice of the same customer shows none.
 
 ### 5.11 Declared-but-unused schema and config surfaces — **cosmetic**
 
@@ -399,8 +400,8 @@ list is what a maintainer should pick up next.
 3. **Make `payments.list.allocatedMinor` use the fragment** (§5.8).
 4. **Return per-currency outstanding on `GET /customers`** and rename or drop
    the misleading `outstandingMinor` column (§5.9).
-5. **Filter `GET /invoices/:id` adjustments** to the payments allocated to that
-   invoice (§5.10).
+5. ~~**Filter `GET /invoices/:id` adjustments** to the payments allocated to
+   that invoice (§5.10).~~ **Done** — scoped and covered by a regression test.
 6. **Correct `BACKGROUND_JOB_TYPES`** to the four types the handlers actually
    register, or delete it (§5.11).
 7. **Remove or wire** `SEED_DEMO_DATA`, `reminder_rules.quiet_hours_json` and
@@ -410,7 +411,8 @@ list is what a maintainer should pick up next.
 
 ### Hardening
 
-9. **Wire `AUTH_RATE_LIMIT_MAX` to `/api/v1/auth`** (§5.3).
+9. **Extend the credential limiter** to invitation and password-reset paths
+   (§5.3). Sign-in routes are limited and tested.
 10. **Add Playwright to CI** and run the E2E suites there (§5.2).
 11. **Add a job-queue test suite**: concurrent `claimNext` returns distinct jobs,
     backoff bounds, `reapStale` recovery, `retry` resets attempts (§5.14).
@@ -455,7 +457,8 @@ list is what a maintainer should pick up next.
 
 Multi-tenant organizations with roles and an audited ownership transfer;
 invitations; email/password auth with Argon2id and database-backed sessions;
-customers with archive and reminder opt-out; invoices with server-side totals,
+customers with archive and reminder opt-out; per-customer account statements
+(on screen and as an audited CSV); invoices with server-side totals,
 proportional discount allocation, tax on the post-discount base, revisions,
 server-side pagination and sorting, a derived `overdue` status, a public link
 with revocation, and a server-rendered PDF; an append-only payment ledger with

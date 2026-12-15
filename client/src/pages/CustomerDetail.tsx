@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
 import { DataTable, StatusBadge } from '../components/patterns';
-import { Badge, Button, Card, EmptyState, ErrorState, PageHeader } from '../components/ui';
-import { api } from '../lib/api';
-import { formatDate, formatMoney } from '../lib/format';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader } from '../components/ui';
+import { api, apiDownload, ApiError } from '../lib/api';
+import { addDaysIso, formatDate, formatMoney, todayIso } from '../lib/format';
+import { usePermission } from '../lib/session';
 
 interface CustomerDetail {
   customer: {
@@ -46,14 +48,68 @@ interface CustomerDetail {
   timeline: Array<{ id: string; action: string; createdAt: string }>;
 }
 
+interface CustomerStatement {
+  range: { from: string; to: string };
+  openingByCurrency: Array<{ currency: string; amountMinor: number }>;
+  closingByCurrency: Array<{ currency: string; amountMinor: number }>;
+  totalsByCurrency: Array<{
+    currency: string;
+    invoicedMinor: number;
+    paidMinor: number;
+    adjustedMinor: number;
+  }>;
+  entries: Array<{
+    id: string;
+    type: 'invoice' | 'payment' | 'adjustment';
+    date: string;
+    description: string;
+    reference: string | null;
+    currency: string;
+    debitMinor: number;
+    creditMinor: number;
+    invoiceId?: string;
+    paymentId?: string;
+  }>;
+  excluded: { voidInvoices: number; draftInvoices: number };
+  notes: string[];
+}
+
 export function CustomerDetailPage() {
   const { organizationId, customerId } = useParams();
+  const canExport = usePermission('report.export');
+  const [from, setFrom] = useState(addDaysIso(todayIso(), -90));
+  const [to, setTo] = useState(todayIso());
+  const [applied, setApplied] = useState({ from: addDaysIso(todayIso(), -90), to: todayIso() });
+  const [statementError, setStatementError] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ['customer', organizationId, customerId],
     queryFn: () => api.get<CustomerDetail>(`/${organizationId}/customers/${customerId}`),
     enabled: Boolean(organizationId && customerId),
   });
+
+  const statement = useQuery({
+    queryKey: ['customer-statement', organizationId, customerId, applied.from, applied.to],
+    queryFn: () =>
+      api.get<CustomerStatement>(
+        `/${organizationId}/customers/${customerId}/statement?from=${applied.from}&to=${applied.to}`,
+      ),
+    enabled: Boolean(organizationId && customerId),
+  });
+
+  const rangeInvalid = from > to;
+
+  const downloadStatement = () => {
+    setStatementError(null);
+    void apiDownload(
+      `/${organizationId}/customers/${customerId}/statement.csv?from=${applied.from}&to=${applied.to}`,
+      'statement.csv',
+    ).catch((error: unknown) =>
+      setStatementError(
+        error instanceof ApiError ? error.message : 'The statement could not be downloaded.',
+      ),
+    );
+  };
 
   if (query.isLoading) {
     return (
@@ -170,6 +226,120 @@ export function CustomerDetailPage() {
               }
             />
           </Card>
+
+          <Card
+            title="Statement"
+            description="Charges and credits in date order, with an opening and closing balance per currency."
+            actions={
+              canExport ? (
+                <Button size="sm" onClick={downloadStatement}>
+                  Download CSV
+                </Button>
+              ) : null
+            }
+          >
+            <div className="mb-4 flex flex-wrap items-end gap-3">
+              <Field label="From">
+                {({ id }) => (
+                  <Input id={id} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+                )}
+              </Field>
+              <Field label="To" error={rangeInvalid ? 'The start date cannot be after the end date.' : undefined}>
+                {({ id }) => (
+                  <Input id={id} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+                )}
+              </Field>
+              <Button
+                variant="secondary"
+                disabled={rangeInvalid || (from === applied.from && to === applied.to)}
+                onClick={() => setApplied({ from, to })}
+              >
+                {statement.isFetching ? 'Generating…' : 'Generate'}
+              </Button>
+            </div>
+
+            {statementError ? (
+              <p role="alert" className="mb-3 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]">
+                {statementError}
+              </p>
+            ) : null}
+
+            {statement.error ? (
+              <ErrorState
+                message="The statement could not be loaded."
+                onRetry={() => void statement.refetch()}
+              />
+            ) : (
+              <>
+                <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                  <BalanceList
+                    label={`Opening balance (${formatDate(applied.from)})`}
+                    amounts={statement.data?.openingByCurrency ?? []}
+                  />
+                  <BalanceList
+                    label={`Closing balance (${formatDate(applied.to)})`}
+                    amounts={statement.data?.closingByCurrency ?? []}
+                  />
+                </div>
+
+                <DataTable
+                  caption={`Statement entries for ${data.customer.name}`}
+                  loading={statement.isLoading}
+                  rows={statement.data?.entries ?? []}
+                  getRowKey={(row) => row.id}
+                  columns={[
+                    { key: 'date', header: 'Date', render: (row) => formatDate(row.date) },
+                    {
+                      key: 'description',
+                      header: 'Description',
+                      render: (row) => (
+                        <span className="capitalize">
+                          {row.type} <span className="text-ink-subtle">·</span>{' '}
+                          <span className="normal-case">{row.description}</span>
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'charge',
+                      header: 'Charge',
+                      align: 'right',
+                      render: (row) =>
+                        row.debitMinor ? (
+                          <span className="tabular">{formatMoney(row.debitMinor, row.currency)}</span>
+                        ) : (
+                          '—'
+                        ),
+                    },
+                    {
+                      key: 'payment',
+                      header: 'Payment',
+                      align: 'right',
+                      render: (row) =>
+                        row.creditMinor ? (
+                          <span className="tabular">{formatMoney(row.creditMinor, row.currency)}</span>
+                        ) : (
+                          '—'
+                        ),
+                    },
+                  ]}
+                  empty={
+                    <EmptyState
+                      title="No activity in this period"
+                      description="Widen the date range to see invoices and payments."
+                    />
+                  }
+                />
+
+                {statement.data ? (
+                  <p className="mt-3 text-xs text-ink-subtle">
+                    {statement.data.excluded.voidInvoices} void and{' '}
+                    {statement.data.excluded.draftInvoices} draft invoice(s) are excluded from every
+                    figure. Amounts are never converted between currencies.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </Card>
         </div>
 
         <div className="space-y-4">
@@ -231,6 +401,31 @@ function Detail({ term, value }: { term: string; value: string }) {
     <div>
       <dt className="text-xs text-ink-subtle">{term}</dt>
       <dd className="text-ink">{value}</dd>
+    </div>
+  );
+}
+
+function BalanceList({
+  label,
+  amounts,
+}: {
+  label: string;
+  amounts: Array<{ currency: string; amountMinor: number }>;
+}) {
+  return (
+    <div className="rounded-lg border border-line bg-surface-sunken px-3 py-2">
+      <p className="text-xs text-ink-subtle">{label}</p>
+      {amounts.length === 0 ? (
+        <p className="text-[13px] text-ink-subtle">No balance</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {amounts.map((amount) => (
+            <li key={amount.currency} className="tabular text-lg font-semibold text-ink">
+              {formatMoney(amount.amountMinor, amount.currency)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

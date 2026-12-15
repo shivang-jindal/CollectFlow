@@ -149,6 +149,18 @@ export function DashboardPage() {
         </Card>
       ) : (
         <>
+          <div className="dashboard-hero mb-5 flex flex-wrap items-end justify-between gap-5 p-5 sm:p-7">
+            <div>
+              <p className="dashboard-kicker">Receivables studio</p>
+              <h2 className="mt-2 text-2xl">Turn open invoices into clear next steps.</h2>
+              <p className="mt-2 max-w-xl text-sm text-ink-muted">
+                {data.overdueCount > 0 ? `${data.overdueCount} overdue invoice${data.overdueCount === 1 ? '' : 's'} need follow-up.` : 'Your follow-up queue is clear.'}
+              </p>
+            </div>
+            <Link to={`/${organizationId}/invoices/new`}>
+              <Button variant="primary">Create invoice →</Button>
+            </Link>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard
               label="Outstanding"

@@ -118,7 +118,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (66 passing) |
+| `npm test` | Unit/integration tests (70 passing) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 
@@ -127,7 +127,7 @@ server (`npm run db:seed && npm run dev`).
 ## Testing
 
 ```bash
-npm test              # All tests (66 passing)
+npm test              # All tests (70 passing)
 npm run test:watch    # Watch mode
 npm run test:e2e      # Playwright E2E
 ```

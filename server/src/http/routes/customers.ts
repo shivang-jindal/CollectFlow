@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   createCustomerSchema,
   customerListQuerySchema,
+  customerStatementQuerySchema,
   idParamSchema,
   updateCustomerSchema,
 } from '@collectflow/shared';
@@ -76,6 +77,41 @@ export function customerRouter(services: Services): Router {
     validate({ params: customerParams }),
     asyncHandler(async (req, res) => {
       res.json(await services.customers.detail(req.organization!.id, req.params.customerId as string));
+    }),
+  );
+
+  router.get(
+    '/:customerId/statement',
+    validate({ params: customerParams, query: customerStatementQuerySchema }),
+    asyncHandler(async (req, res) => {
+      const query = req.query as { from?: string; to?: string };
+      res.json(
+        await services.customers.statement(
+          req.organization!.id,
+          req.params.customerId as string,
+          query,
+        ),
+      );
+    }),
+  );
+
+  router.get(
+    '/:customerId/statement.csv',
+    requirePermission('report.export'),
+    validate({ params: customerParams, query: customerStatementQuerySchema }),
+    asyncHandler(async (req, res) => {
+      const query = req.query as { from?: string; to?: string };
+      const result = await services.customers.statementCsv(
+        req.organization!.id,
+        req.params.customerId as string,
+        req.principal!.user.id,
+        query,
+        { requestId: req.requestId },
+      );
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.setHeader('X-Row-Count', String(result.rowCount));
+      res.send(result.csv);
     }),
   );
 

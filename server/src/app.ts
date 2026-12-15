@@ -58,6 +58,15 @@ export function createApp(services: Services): Express {
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       skip: (req) => req.path.startsWith('/health'),
+      handler: (req, res) => {
+        res.status(429).json({
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many requests. Please slow down and try again shortly.',
+            requestId: req.requestId,
+          },
+        });
+      },
     }),
   );
 

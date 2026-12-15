@@ -211,6 +211,21 @@ export const customerListQuerySchema = paginationSchema.extend({
   order: z.enum(['asc', 'desc']).default('asc'),
 });
 
+/**
+ * Customer statement range. Both ends are optional: the server defaults to the
+ * current year to date. An inverted range is rejected rather than silently
+ * swapped, so the reader always sees the period they asked for.
+ */
+export const customerStatementQuerySchema = z
+  .object({
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+  })
+  .refine((value) => !value.from || !value.to || value.from <= value.to, {
+    message: 'The start date cannot be after the end date',
+    path: ['from'],
+  });
+
 /* -------------------------------------------------------------------------- */
 /* Invoices                                                                   */
 /* -------------------------------------------------------------------------- */

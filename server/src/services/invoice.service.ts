@@ -255,19 +255,29 @@ export class InvoiceService {
       .where(eq(paymentAllocations.invoiceId, invoiceId))
       .orderBy(asc(paymentAllocations.createdAt));
 
-    const adjustments = await this.db
-      .select({
-        id: paymentAdjustments.id,
-        paymentId: paymentAdjustments.paymentId,
-        type: paymentAdjustments.type,
-        amountMinor: paymentAdjustments.amountMinor,
-        reason: paymentAdjustments.reason,
-        createdAt: paymentAdjustments.createdAt,
-      })
-      .from(paymentAdjustments)
-      .innerJoin(payments, eq(payments.id, paymentAdjustments.paymentId))
-      .where(eq(paymentAdjustments.organizationId, organizationId))
-      .orderBy(asc(paymentAdjustments.createdAt));
+    // Only adjustments on payments that actually touched THIS invoice. The
+    // organization-wide list was broader than the screen and made unrelated
+    // refunds look like they belonged to this invoice.
+    const allocationPaymentIds = [...new Set(allocations.map((row) => row.paymentId))];
+    const adjustments = allocationPaymentIds.length
+      ? await this.db
+          .select({
+            id: paymentAdjustments.id,
+            paymentId: paymentAdjustments.paymentId,
+            type: paymentAdjustments.type,
+            amountMinor: paymentAdjustments.amountMinor,
+            reason: paymentAdjustments.reason,
+            createdAt: paymentAdjustments.createdAt,
+          })
+          .from(paymentAdjustments)
+          .where(
+            and(
+              eq(paymentAdjustments.organizationId, organizationId),
+              inArray(paymentAdjustments.paymentId, allocationPaymentIds),
+            ),
+          )
+          .orderBy(asc(paymentAdjustments.createdAt))
+      : [];
 
     const today = todayIso(timezone);
     // Use the SAME effective-allocation figure as the list, dashboard, reports
