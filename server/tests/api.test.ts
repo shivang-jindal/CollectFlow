@@ -509,3 +509,93 @@ describe('regression: invoice detail agrees with the ledger', () => {
     expect(fromList?.balanceMinor).toBe(80000);
   });
 });
+
+describe('invitation and invoice permission boundaries', () => {
+  it('a revoked invitation cannot be accepted', async () => {
+    const invite = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/members/invitations`)
+      .send({ email: 'revoked@test.local', role: 'member' })
+      .expect(201);
+    const token = String(invite.body.invitation.acceptUrl).split('token=')[1];
+
+    const list = await agentA
+      .get(`/api/v1/${ownerA.organization.id}/members/invitations`)
+      .expect(200);
+    const invitation = (list.body.invitations as Array<{ id: string; email: string }>).find(
+      (row) => row.email === 'revoked@test.local',
+    );
+    expect(invitation).toBeTruthy();
+
+    await agentA
+      .delete(`/api/v1/${ownerA.organization.id}/members/invitations/${invitation!.id}`)
+      .expect(204);
+
+    await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email: 'revoked@test.local', password: 'a-very-long-test-password', displayName: 'Revoked' })
+      .expect(201);
+    const member = request.agent(app);
+    await member
+      .post('/api/v1/auth/login')
+      .send({ email: 'revoked@test.local', password: 'a-very-long-test-password' })
+      .expect(200);
+
+    const res = await member.post('/api/v1/auth/accept-invitation').send({ token });
+    expect(res.status).toBe(400);
+  });
+
+  it('a member cannot send an invoice through the create route', async () => {
+    const invite = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/members/invitations`)
+      .send({ email: 'member-inv@test.local', role: 'member' })
+      .expect(201);
+    const token = String(invite.body.invitation.acceptUrl).split('token=')[1];
+
+    await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email: 'member-inv@test.local', password: 'a-very-long-test-password', displayName: 'Member' })
+      .expect(201);
+    const member = request.agent(app);
+    await member
+      .post('/api/v1/auth/login')
+      .send({ email: 'member-inv@test.local', password: 'a-very-long-test-password' })
+      .expect(200);
+    await member.post('/api/v1/auth/accept-invitation').send({ token }).expect(201);
+
+    const customer = await agentA
+      .post(`/api/v1/${ownerA.organization.id}/customers`)
+      .send({ name: 'Perm Customer', email: 'perm@test.local', currency: 'USD' })
+      .expect(201);
+
+    const body = {
+      customerId: customer.body.customer.id,
+      issueDate: todayIso('UTC'),
+      dueDate: addDaysIso(todayIso('UTC'), 14),
+      currency: 'USD',
+      items: [{ description: 'Work', quantity: '1', unitPriceMinor: 1000 }],
+    };
+
+    // A member holds invoice.create but not invoice.send: the combined
+    // create-and-send path must be refused before anything is written.
+    const sendAttempt = await member
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({ ...body, saveAsDraft: false });
+    expect(sendAttempt.status).toBe(403);
+
+    await member
+      .post(`/api/v1/${ownerA.organization.id}/invoices`)
+      .send({ ...body, saveAsDraft: true })
+      .expect(201);
+  });
+
+  it('queues system email without an organization (null, not an empty uuid)', async () => {
+    const queued = await context.services.email.queue({
+      organizationId: null,
+      templateType: 'password_reset',
+      to: 'system@test.local',
+      subject: 'Reset',
+      bodyText: 'body',
+    });
+    expect(queued.messageId).toBeTruthy();
+  });
+});

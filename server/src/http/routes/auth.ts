@@ -162,7 +162,7 @@ export function authRouter(services: Services): Router {
       let emailed = false;
       if (result.token && verification.ok && services.email.from) {
         const queued = await services.email.queue({
-          organizationId: '',
+          organizationId: null,
           templateType: 'password_reset',
           to: email,
           subject: 'Reset your CollectFlow password',

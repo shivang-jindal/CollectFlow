@@ -13,6 +13,7 @@ import {
 } from '@collectflow/shared';
 
 import type { Services } from '../../container.js';
+import { forbidden } from '../../errors.js';
 import { formatMoney, type TemplateContext } from '../../integrations/email/templates.js';
 import { loadInvoiceForPdf, renderInvoicePdf } from '../../pdf/invoice-pdf.js';
 import { asyncHandler, requirePermission } from '../middleware.js';
@@ -62,6 +63,13 @@ export function invoiceRouter(services: Services): Router {
         paymentInstructions?: string | null;
         saveAsDraft?: boolean;
       };
+
+      // Creating and sending in one request must not bypass invoice.send:
+      // the send route requires it, so this path does too (checked before any
+      // state is written).
+      if (body.saveAsDraft === false && !req.permissions?.includes('invoice.send')) {
+        throw forbidden('Sending an invoice requires the invoice.send permission.');
+      }
 
       const invoice = await services.invoices.create(
         req.organization!.id,
