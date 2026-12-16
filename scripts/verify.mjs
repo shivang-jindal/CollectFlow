@@ -10,6 +10,9 @@ import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// npm is a batch file on Windows and a shell script elsewhere.
+const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const steps = [
@@ -25,7 +28,7 @@ let failed = 0;
 
 for (const [label, ...command] of steps) {
   process.stdout.write(`\n=== ${label} ===\n`);
-  const result = spawnSync('npm.cmd', command, { cwd: root, stdio: 'inherit', shell: true });
+  const result = spawnSync(NPM, command, { cwd: root, stdio: 'inherit', shell: true });
   if (result.status !== 0) {
     failed += 1;
     process.stdout.write(`--- FAILED: ${label}\n`);

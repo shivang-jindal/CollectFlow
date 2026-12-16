@@ -8,6 +8,8 @@
 
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
+// npm is a batch file on Windows and a shell script elsewhere.
+const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,7 +36,7 @@ function prefixStream(stream, name, color) {
 }
 
 for (const task of tasks) {
-  const child = spawn('npm.cmd', task.args, {
+  const child = spawn(NPM, task.args, {
     cwd: root,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: process.env,
