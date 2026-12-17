@@ -1,3 +1,4 @@
+import { LogoMark } from './LogoMark';
 /** AppShell: sidebar, header, organization switcher, profile menu. */
 
 import { useEffect, useRef, useState } from 'react';
@@ -142,7 +143,7 @@ function Brand({ organizationName, to }: { organizationName: string; to: string 
   return (
     <Link to={to} className="flex items-center gap-2 px-4 py-4 no-underline">
       <span className="flex h-9 w-9 items-center justify-center rounded-md bg-accent text-on-accent">
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M5 5h10l4 4v10H5zM15 5v4h4" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M8 13h7M8 16h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+        <LogoMark />
       </span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-bold text-ink">CollectFlow</span>
