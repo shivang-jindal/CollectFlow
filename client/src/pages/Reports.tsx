@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
-import { BarChart, DataTable, DefinitionList, ProportionBars } from '../components/patterns';
-import { Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, TableSkeleton } from '../components/ui';
+import { BarChart, CurrencyAmounts, DataTable, DefinitionList, ProportionBars } from '../components/patterns';
+import { Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, Select, TableSkeleton } from '../components/ui';
 import { api, apiDownload, ApiError } from '../lib/api';
 import { addDaysIso, formatMoney, todayIso } from '../lib/format';
 import { usePermission } from '../lib/session';
@@ -41,7 +41,7 @@ interface CollectionsReport {
 export function ReportsPage() {
   const { organizationId } = useParams();
   const canExport = usePermission('report.export');
-  const [tab, setTab] = useState<'receivables' | 'collections'>('receivables');
+  const [tab, setTab] = useState<'receivables' | 'collections' | 'cashFlow'>('receivables');
   const [from, setFrom] = useState(addDaysIso(todayIso(), -180));
   const [to, setTo] = useState(todayIso());
   const [exportError, setExportError] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export function ReportsPage() {
     enabled: Boolean(organizationId) && tab === 'collections' && !rangeInvalid,
   });
 
-  const tabs = ['receivables', 'collections'] as const;
+  const tabs = ['receivables', 'collections', 'cashFlow'] as const;
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -142,7 +142,7 @@ export function ReportsPage() {
             }`}
             onClick={() => setTab(key)}
           >
-            {key === 'receivables' ? 'Accounts receivable' : 'Collections'}
+            {key === 'receivables' ? 'Accounts receivable' : key === 'collections' ? 'Collections' : 'Cash flow'}
           </button>
         ))}
       </div>
@@ -251,7 +251,7 @@ export function ReportsPage() {
             </Card>
           </div>
         )
-      ) : (
+      ) : tab === 'collections' ? (
         <div className="space-y-4">
           <Card title="Period">
             <div className="flex flex-wrap items-end gap-3">
@@ -345,8 +345,182 @@ export function ReportsPage() {
             </>
           )}
         </div>
+      ) : (
+        <CashFlowPanel organizationId={organizationId ?? ''} />
       )}
       </div>
     </>
+  );
+}
+
+interface CashFlowForecast {
+  asOf: string;
+  horizonWeeks: number;
+  weeks: Array<{
+    weekStart: string;
+    weekEnd: string;
+    currency: string;
+    expectedMinor: number;
+    promisedMinor: number;
+    invoiceCount: number;
+  }>;
+  beyondHorizonByCurrency: Array<{ currency: string; amountMinor: number }>;
+  openByCurrency: Array<{ currency: string; amountMinor: number }>;
+  atRiskByCurrency: Array<{ currency: string; amountMinor: number }>;
+  promiseReliability: { rate: number; kept: number; broken: number; source: 'history' | 'default' };
+  customerLateness: Array<{
+    customerId: string;
+    customerName: string;
+    medianDaysLate: number;
+    settledInvoices: number;
+  }>;
+  assumptions: string[];
+}
+
+function shortDay(iso: string): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(date);
+}
+
+function CashFlowPanel({ organizationId }: { organizationId: string }) {
+  const [weeks, setWeeks] = useState(8);
+
+  const forecast = useQuery({
+    queryKey: ['cash-flow', organizationId, weeks],
+    queryFn: () => api.get<CashFlowForecast>(`/${organizationId}/reports/cash-flow?weeks=${weeks}`),
+    enabled: Boolean(organizationId),
+  });
+
+  if (forecast.isLoading) {
+    return (
+      <Card>
+        <TableSkeleton rows={5} columns={3} />
+      </Card>
+    );
+  }
+  if (forecast.error || !forecast.data) {
+    return (
+      <ErrorState
+        message="The cash-flow forecast could not be loaded."
+        onRetry={() => void forecast.refetch()}
+      />
+    );
+  }
+
+  const data = forecast.data;
+  const currencies = [...new Set(data.weeks.map((row) => row.currency))].sort();
+  const reliability = data.promiseReliability;
+
+  return (
+    <div className="space-y-4">
+      <Card
+        title="Expected cash inflow"
+        description={`Forecast from open invoices as of ${data.asOf}. Each invoice is weighted by its aging and placed in the week it is expected to be paid.`}
+        actions={
+          <Field label="Horizon" className="w-40">
+            {({ id }) => (
+              <Select id={id} value={weeks} onChange={(event) => setWeeks(Number(event.target.value))}>
+                <option value={4}>4 weeks</option>
+                <option value={8}>8 weeks</option>
+                <option value={12}>12 weeks</option>
+                <option value={26}>26 weeks</option>
+              </Select>
+            )}
+          </Field>
+        }
+      >
+        <div className="mb-4 grid gap-4 sm:grid-cols-3">
+          <div>
+            <p className="text-[13px] font-medium text-ink-muted">Open balance</p>
+            <CurrencyAmounts amounts={data.openByCurrency} format={formatMoney} emptyLabel="Nothing open" />
+          </div>
+          <div>
+            <p className="text-[13px] font-medium text-ink-muted">90+ days overdue (at risk)</p>
+            <CurrencyAmounts amounts={data.atRiskByCurrency} format={formatMoney} emptyLabel="Nothing at risk" />
+          </div>
+          <div>
+            <p className="text-[13px] font-medium text-ink-muted">Promise reliability</p>
+            <p className="tabular text-lg font-semibold text-ink">{Math.round(reliability.rate * 100)}%</p>
+            <p className="text-xs text-ink-subtle">
+              {reliability.source === 'history'
+                ? `${reliability.kept} kept of ${reliability.kept + reliability.broken} resolved`
+                : 'Default until three promises are resolved'}
+            </p>
+          </div>
+        </div>
+
+        {currencies.length === 0 ? (
+          <EmptyState
+            title="No open invoices to forecast"
+            description="Send an invoice and its expected payment appears here, grouped by currency."
+          />
+        ) : (
+          <div className="space-y-6">
+            {currencies.map((currency) => {
+              const rows = data.weeks.filter((row) => row.currency === currency);
+              return (
+                <div key={currency}>
+                  <h3 className="mb-2">
+                    {currency}
+                    {data.beyondHorizonByCurrency
+                      .filter((entry) => entry.currency === currency)
+                      .map((entry) => (
+                        <span key={entry.currency} className="ml-2 text-xs font-normal text-ink-subtle">
+                          {formatMoney(entry.amountMinor, currency)} expected after the horizon
+                        </span>
+                      ))}
+                  </h3>
+                  <BarChart
+                    label={`Expected cash inflow per week in ${currency}`}
+                    data={rows.map((row) => ({
+                      label: `${shortDay(row.weekStart)} – ${shortDay(row.weekEnd)}`,
+                      valueMinor: row.expectedMinor,
+                      currency,
+                      ...(row.promisedMinor > 0
+                        ? { meta: `${formatMoney(row.promisedMinor, currency)} promised` }
+                        : {}),
+                    }))}
+                    format={formatMoney}
+                    emptyMessage="No expected inflow in this horizon."
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {data.customerLateness.length > 0 ? (
+        <Card title="Customer payment behaviour" description="Median days after the due date each customer actually paid.">
+          <DataTable
+            caption="Customer payment lateness"
+            rows={data.customerLateness}
+            getRowKey={(row) => row.customerId}
+            columns={[
+              { key: 'name', header: 'Customer', render: (row) => row.customerName },
+              {
+                key: 'late',
+                header: 'Median lateness',
+                align: 'right',
+                render: (row) => (
+                  <span className="tabular">
+                    {row.medianDaysLate > 0 ? `+${row.medianDaysLate}` : row.medianDaysLate} day(s)
+                  </span>
+                ),
+              },
+              { key: 'settled', header: 'Paid invoices used', align: 'right', render: (row) => String(row.settledInvoices) },
+            ]}
+          />
+        </Card>
+      ) : null}
+
+      <Card title="How this forecast is built">
+        <ul className="list-disc space-y-1 pl-5 text-[13px] text-ink-muted">
+          {data.assumptions.map((assumption) => (
+            <li key={assumption}>{assumption}</li>
+          ))}
+        </ul>
+      </Card>
+    </div>
   );
 }

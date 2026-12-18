@@ -14,6 +14,7 @@ import {
 } from '../middleware.js';
 import { authRouter } from './auth.js';
 import { customerRouter } from './customers.js';
+import { dunningRouter } from './dunning.js';
 import { healthRouter } from './health.js';
 import { integrationRouter } from './integrations.js';
 import { invoiceRouter } from './invoices.js';
@@ -64,6 +65,7 @@ export function createApiRouter(services: Services): Router {
   organizationScoped.use('/customers', customerRouter(services));
   organizationScoped.use('/invoices', invoiceRouter(services));
   organizationScoped.use('/payments', paymentRouter(services));
+  organizationScoped.use('/dunning', dunningRouter(services));
   organizationScoped.use('/integrations', integrationRouter(services));
   organizationScoped.use('/', organizationRouter(services));
   organizationScoped.use('/', reportingRouter(services));

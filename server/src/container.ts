@@ -17,6 +17,7 @@ import type { Logger } from 'pino';
 import { AuditService } from './services/audit.service.js';
 import { AuthService } from './services/auth.service.js';
 import { CustomerService } from './services/customer.service.js';
+import { DunningService } from './services/dunning.service.js';
 import { EmailService } from './services/email.service.js';
 import { ExportService } from './services/export.service.js';
 import { IntegrationService } from './services/integration.service.js';
@@ -36,6 +37,7 @@ export interface Services {
   customers: CustomerService;
   invoices: InvoiceService;
   payments: PaymentService;
+  dunning: DunningService;
   reminders: ReminderService;
   reports: ReportService;
   exports: ExportService;
@@ -61,6 +63,7 @@ export function createServices(options: {
   const customers = new CustomerService(db, audit);
   const invoices = new InvoiceService(db, audit);
   const payments = new PaymentService(db, audit, invoices);
+  const dunning = new DunningService(db, audit);
   const reminders = new ReminderService(db, jobs, audit);
   const reports = new ReportService(db);
   const exports = new ExportService(db, audit);
@@ -88,6 +91,7 @@ export function createServices(options: {
     customers,
     invoices,
     payments,
+    dunning,
     reminders,
     reports,
     exports,

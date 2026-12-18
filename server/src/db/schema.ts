@@ -439,6 +439,56 @@ export const reminderLogs = pgTable(
   ],
 );
 
+/**
+ * Collection activity log (dunning).
+ *
+ * Append-only: every contact attempt, promise to pay, escalation or note is one
+ * row. A promise is a row with `kind = 'promise'` carrying the promised amount,
+ * date and the invoice balance at the moment it was made. Its state (open,
+ * kept, broken, cancelled) is DERIVED from the balance and the date - it is
+ * never stored as a mutable status - so the log cannot claim a promise was
+ * kept when the money never arrived.
+ */
+export const collectionActions = pgTable(
+  'collection_actions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    invoiceId: uuid('invoice_id')
+      .notNull()
+      .references(() => invoices.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    /** Promise only: how much the customer promised and when. */
+    promiseAmountMinor: bigint('promise_amount_minor', { mode: 'number' }),
+    promiseDate: date('promise_date'),
+    /** Promise only: the invoice balance when the promise was recorded. */
+    balanceAtPromiseMinor: bigint('balance_at_promise_minor', { mode: 'number' }),
+    note: text('note'),
+    /** kept | broken | cancelled. Null while the promise is still open. */
+    resolution: text('resolution'),
+    resolutionNote: text('resolution_note'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(now),
+  },
+  (table) => [
+    index('collection_actions_org_invoice_idx').on(
+      table.organizationId,
+      table.invoiceId,
+      table.createdAt,
+    ),
+    index('collection_actions_org_created_idx').on(table.organizationId, table.createdAt),
+  ],
+);
+
 export const emailTemplates = pgTable(
   'email_templates',
   {
@@ -637,6 +687,11 @@ export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
   invoice: one(invoices, { fields: [invoiceItems.invoiceId], references: [invoices.id] }),
 }));
 
+export const collectionActionsRelations = relations(collectionActions, ({ one }) => ({
+  invoice: one(invoices, { fields: [collectionActions.invoiceId], references: [invoices.id] }),
+  customer: one(customers, { fields: [collectionActions.customerId], references: [customers.id] }),
+}));
+
 export type Organization = typeof organizations.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Membership = typeof memberships.$inferSelect;
@@ -653,3 +708,4 @@ export type BackgroundJob = typeof backgroundJobs.$inferSelect;
 export type OrganizationSettings = typeof organizationSettings.$inferSelect;
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
 export type EmailMessage = typeof emailMessages.$inferSelect;
+export type CollectionAction = typeof collectionActions.$inferSelect;

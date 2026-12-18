@@ -17,6 +17,8 @@
 - **Payments**: Stripe integration + manual recording, webhook handling
 - **Customers**: CRM with portals, statements, payment history
 - **Automation**: Recurring invoices, overdue reminders, late fees
+- **Collections**: Dunning worklist with stages, an append-only contact log and promise-to-pay tracking whose states are derived from the real balance
+- **Cash-flow forecast**: Expected inflow from open invoices, weighted by aging and customer payment behaviour, grouped per currency
 - **Multi-tenant**: Organizations, roles (Owner/Admin/Member/Viewer), audit logs
 - **CSV Import**: Bulk customer/invoice imports with validation
 - **Configurable**: Payment providers, email templates, currencies, tax rules
@@ -118,7 +120,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (70 passing) |
+| `npm test` | Unit/integration tests (79 passing) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 
@@ -127,7 +129,7 @@ server (`npm run db:seed && npm run dev`).
 ## Testing
 
 ```bash
-npm test              # All tests (70 passing)
+npm test              # All tests (79 passing)
 npm run test:watch    # Watch mode
 npm run test:e2e      # Playwright E2E
 ```

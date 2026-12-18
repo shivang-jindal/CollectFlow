@@ -6,6 +6,7 @@ import { Button, buttonClass, Card, EmptyState, Spinner } from './components/ui'
 import { AcceptInvitationPage } from './pages/AcceptInvitation';
 import { CreateOrganizationPage } from './pages/CreateOrganization';
 import { CustomerDetailPage } from './pages/CustomerDetail';
+import { CollectionsPage } from './pages/Collections';
 import { CustomersPage } from './pages/Customers';
 import { DashboardPage } from './pages/Dashboard';
 import { IntegrationsPage } from './pages/Integrations';
@@ -101,6 +102,7 @@ function OrganizationLayout() {
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/:customerId" element={<CustomerDetailPage />} />
         <Route path="payments" element={<PaymentsPage />} />
+        <Route path="collections" element={<CollectionsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="reminders" element={<RemindersPage />} />
         <Route path="integrations" element={<IntegrationsPage />} />

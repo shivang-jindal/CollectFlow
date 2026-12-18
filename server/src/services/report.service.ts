@@ -10,6 +10,7 @@ import { and, asc, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 
 import {
   AGING_BUCKETS,
+  addDaysIso,
   daysBetweenIso,
   groupByCurrency,
   todayIso,
@@ -18,7 +19,13 @@ import {
 
 import type { AppDatabase } from '../db/client.js';
 import { allocatedForInvoiceTable } from '../db/balance-sql.js';
-import { customers, invoices, payments } from '../db/schema.js';
+import {
+  collectionActions,
+  customers,
+  invoices,
+  paymentAllocations,
+  payments,
+} from '../db/schema.js';
 
 const OPEN_STATUSES = ['sent', 'partially_paid'];
 
@@ -85,6 +92,36 @@ export interface ReceivablesReport {
     oldestDueDate: string | null;
   }>;
   excluded: { voidInvoices: number };
+}
+
+export interface CashFlowForecast {
+  asOf: string;
+  horizonWeeks: number;
+  weeks: Array<{
+    weekStart: string;
+    weekEnd: string;
+    currency: string;
+    expectedMinor: number;
+    /** The part of `expectedMinor` backed by a promise to pay. */
+    promisedMinor: number;
+    invoiceCount: number;
+  }>;
+  beyondHorizonByCurrency: Array<{ currency: string; amountMinor: number }>;
+  openByCurrency: Array<{ currency: string; amountMinor: number }>;
+  atRiskByCurrency: Array<{ currency: string; amountMinor: number }>;
+  promiseReliability: {
+    rate: number;
+    kept: number;
+    broken: number;
+    source: 'history' | 'default';
+  };
+  customerLateness: Array<{
+    customerId: string;
+    customerName: string;
+    medianDaysLate: number;
+    settledInvoices: number;
+  }>;
+  assumptions: string[];
 }
 
 export class ReportService {
@@ -486,6 +523,252 @@ export class ReportService {
       ],
     };
   }
+
+  /**
+   * Cash-flow forecast from open invoices.
+   *
+   * Every open invoice balance is weighted by a collection probability that
+   * depends on how overdue it is, and placed in the week it is expected to be
+   * paid: the due date plus the customer's median lateness (from that
+   * customer's already-paid invoices), never earlier than today. A promise to
+   * pay moves its promised amount to the promised week at the share of
+   * promises this organization has actually kept. The weights are documented
+   * planning heuristics, not a statistical model, and every assumption is
+   * returned with the numbers.
+   */
+  async cashFlow(
+    organizationId: string,
+    timezone: string,
+    options: { weeks: number; currency?: string },
+  ): Promise<CashFlowForecast> {
+    const today = todayIso(timezone);
+    const horizonWeeks = options.weeks;
+    const balanceExpr = sql<number>`(${invoices.totalMinor} - coalesce(${allocatedForInvoiceTable(organizationId)}, 0))::bigint`;
+
+    const openRows = await this.db
+      .select({
+        id: invoices.id,
+        customerId: invoices.customerId,
+        customerName: customers.name,
+        currency: invoices.currency,
+        issueDate: invoices.issueDate,
+        dueDate: invoices.dueDate,
+        balance: balanceExpr,
+      })
+      .from(invoices)
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
+      .where(
+        and(
+          eq(invoices.organizationId, organizationId),
+          inArray(invoices.status, OPEN_STATUSES),
+          ...(options.currency ? [eq(invoices.currency, options.currency)] : []),
+        ),
+      );
+
+    const open = openRows
+      .map((row) => ({ ...row, balanceMinor: Number(row.balance) }))
+      .filter((row) => row.balanceMinor > 0);
+
+    // Median lateness per customer: how many days after the due date this
+    // customer's invoices were actually paid. Only fully paid invoices count.
+    const settledRows = await this.db
+      .select({
+        customerId: invoices.customerId,
+        customerName: customers.name,
+        dueDate: invoices.dueDate,
+        paidAt: sql<string>`min(${payments.paidAt})`,
+      })
+      .from(invoices)
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
+      .innerJoin(paymentAllocations, eq(paymentAllocations.invoiceId, invoices.id))
+      .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+      .where(
+        and(
+          eq(invoices.organizationId, organizationId),
+          eq(invoices.status, 'paid'),
+          sql`${invoices.dueDate} is not null`,
+        ),
+      )
+      .groupBy(invoices.id, invoices.customerId, customers.name, invoices.dueDate);
+
+    const latenessByCustomer = new Map<string, { name: string; values: number[] }>();
+    for (const row of settledRows) {
+      const entry = latenessByCustomer.get(row.customerId) ?? { name: row.customerName, values: [] };
+      entry.values.push(daysBetweenIso(toDate(row.dueDate!), toDate(row.paidAt)));
+      latenessByCustomer.set(row.customerId, entry);
+    }
+    const medianLate = new Map<string, number>();
+    for (const [customerId, entry] of latenessByCustomer) {
+      medianLate.set(customerId, median(entry.values));
+    }
+
+    // Reliability of promises: kept / (kept + broken) once there is enough
+    // history, otherwise a documented default.
+    const promiseHistory = await this.db
+      .select({ resolution: collectionActions.resolution, total: count() })
+      .from(collectionActions)
+      .where(
+        and(
+          eq(collectionActions.organizationId, organizationId),
+          eq(collectionActions.kind, 'promise'),
+          sql`${collectionActions.resolution} in ('kept', 'broken')`,
+        ),
+      )
+      .groupBy(collectionActions.resolution);
+    const kept = Number(promiseHistory.find((row) => row.resolution === 'kept')?.total ?? 0);
+    const broken = Number(promiseHistory.find((row) => row.resolution === 'broken')?.total ?? 0);
+    const promiseReliability =
+      kept + broken >= 3
+        ? { rate: kept / (kept + broken), kept, broken, source: 'history' as const }
+        : { rate: 0.8, kept, broken, source: 'default' as const };
+
+    // Latest still-open promise per invoice.
+    const promiseRows = await this.db
+      .select({
+        invoiceId: collectionActions.invoiceId,
+        amountMinor: collectionActions.promiseAmountMinor,
+        promiseDate: collectionActions.promiseDate,
+      })
+      .from(collectionActions)
+      .where(
+        and(
+          eq(collectionActions.organizationId, organizationId),
+          eq(collectionActions.kind, 'promise'),
+          sql`${collectionActions.resolution} is null and ${collectionActions.promiseDate} >= ${today}`,
+        ),
+      )
+      .orderBy(desc(collectionActions.createdAt));
+    const openPromiseByInvoice = new Map<string, { amountMinor: number; promiseDate: string }>();
+    for (const row of promiseRows) {
+      if (openPromiseByInvoice.has(row.invoiceId)) continue;
+      openPromiseByInvoice.set(row.invoiceId, {
+        amountMinor: row.amountMinor ?? 0,
+        promiseDate: toDate(row.promiseDate!),
+      });
+    }
+
+    const buckets = new Map<
+      string,
+      { weekStart: string; weekEnd: string; currency: string; expectedMinor: number; promisedMinor: number; invoiceCount: number }
+    >();
+    const beyond = new Map<string, number>();
+    const atRisk = new Map<string, number>();
+
+    for (const invoice of open) {
+      const dueDate = invoice.dueDate ? toDate(invoice.dueDate) : toDate(invoice.issueDate);
+      const daysOverdue = daysBetweenIso(dueDate, today);
+      if (daysOverdue > 90) {
+        atRisk.set(invoice.currency, (atRisk.get(invoice.currency) ?? 0) + invoice.balanceMinor);
+      }
+
+      const probability = collectionProbability(daysOverdue);
+      const lateness = medianLate.get(invoice.customerId) ?? 0;
+      let expectedDate = addDaysIso(dueDate, lateness);
+      if (expectedDate < today) expectedDate = today;
+
+      const promise = openPromiseByInvoice.get(invoice.id);
+      const promisedPortion = promise
+        ? Math.min(Math.max(0, promise.amountMinor), invoice.balanceMinor)
+        : 0;
+      const promiseDate = promise?.promiseDate ?? null;
+
+      const contributions: Array<{ date: string; amountMinor: number; promisedMinor: number }> = [];
+      if (promisedPortion > 0 && promiseDate) {
+        contributions.push({
+          date: promiseDate < today ? today : promiseDate,
+          amountMinor: Math.round(promisedPortion * promiseReliability.rate),
+          promisedMinor: Math.round(promisedPortion * promiseReliability.rate),
+        });
+      }
+      const remaining = invoice.balanceMinor - promisedPortion;
+      if (remaining > 0) {
+        contributions.push({
+          date: expectedDate,
+          amountMinor: Math.round(remaining * probability),
+          promisedMinor: 0,
+        });
+      }
+
+      for (const contribution of contributions) {
+        if (contribution.amountMinor <= 0) continue;
+        const weekIndex = Math.floor(daysBetweenIso(today, contribution.date) / 7);
+        if (weekIndex >= horizonWeeks) {
+          beyond.set(
+            invoice.currency,
+            (beyond.get(invoice.currency) ?? 0) + contribution.amountMinor,
+          );
+          continue;
+        }
+        const weekStart = addDaysIso(today, weekIndex * 7);
+        const key = `${weekStart}:${invoice.currency}`;
+        const bucket = buckets.get(key) ?? {
+          weekStart,
+          weekEnd: addDaysIso(weekStart, 6),
+          currency: invoice.currency,
+          expectedMinor: 0,
+          promisedMinor: 0,
+          invoiceCount: 0,
+        };
+        bucket.expectedMinor += contribution.amountMinor;
+        bucket.promisedMinor += contribution.promisedMinor;
+        bucket.invoiceCount += 1;
+        buckets.set(key, bucket);
+      }
+    }
+
+    const usedCustomers = new Set(open.map((row) => row.customerId));
+    return {
+      asOf: today,
+      horizonWeeks,
+      weeks: [...buckets.values()].sort(
+        (a, b) => a.weekStart.localeCompare(b.weekStart) || a.currency.localeCompare(b.currency),
+      ),
+      beyondHorizonByCurrency: [...beyond.entries()]
+        .map(([currency, amountMinor]) => ({ currency, amountMinor }))
+        .sort((a, b) => a.currency.localeCompare(b.currency)),
+      openByCurrency: groupByCurrency(
+        open.map((row) => ({ currency: row.currency, amountMinor: row.balanceMinor })),
+      ),
+      atRiskByCurrency: [...atRisk.entries()]
+        .map(([currency, amountMinor]) => ({ currency, amountMinor }))
+        .sort((a, b) => a.currency.localeCompare(b.currency)),
+      promiseReliability,
+      customerLateness: [...latenessByCustomer.entries()]
+        .filter(([customerId]) => usedCustomers.has(customerId))
+        .map(([customerId, entry]) => ({
+          customerId,
+          customerName: entry.name,
+          medianDaysLate: median(entry.values),
+          settledInvoices: entry.values.length,
+        }))
+        .sort((a, b) => a.customerName.localeCompare(b.customerName)),
+      assumptions: [
+        'Expected inflow weights each open balance by how overdue it is: not yet due 97%, 1-30 days 90%, 31-60 days 75%, 61-90 days 55%, 90+ days 25%. These are planning weights, not guarantees.',
+        'An invoice is expected in the week of its due date plus the customer median lateness taken from that customer’s paid invoices, and never earlier than today.',
+        'A promise to pay is placed in its promised week (or this week if it has slipped) at the share of promises actually kept. Until three promises have been kept or broken, an 80% default is used and labelled.',
+        'Only open invoice balances are forecast. Recorded payments are already cash and are not counted again.',
+        'Amounts are grouped per currency and never converted: CollectFlow stores no exchange rates.',
+      ],
+    };
+  }
+}
+
+/** Planning weights by days past due. Documented in the forecast assumptions. */
+function collectionProbability(daysOverdue: number): number {
+  if (daysOverdue <= 0) return 0.97;
+  if (daysOverdue <= 30) return 0.9;
+  if (daysOverdue <= 60) return 0.75;
+  if (daysOverdue <= 90) return 0.55;
+  return 0.25;
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? Math.round((sorted[middle - 1]! + sorted[middle]!) / 2)
+    : sorted[middle]!;
 }
 
 const LABELS: Record<AgingBucket, string> = {

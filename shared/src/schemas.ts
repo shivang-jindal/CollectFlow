@@ -7,7 +7,15 @@
 
 import { z } from 'zod';
 
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, PAYMENT_METHODS, ROLES } from './constants.js';
+import {
+  COLLECTION_ACTION_KINDS,
+  COLLECTION_PROMISE_RESOLUTIONS,
+  DEFAULT_PAGE_SIZE,
+  DUNNING_STAGES,
+  MAX_PAGE_SIZE,
+  PAYMENT_METHODS,
+  ROLES,
+} from './constants.js';
 import { SUPPORTED_CURRENCIES } from './money.js';
 
 const uuid = z.string().uuid();
@@ -391,8 +399,73 @@ export const paymentListQuerySchema = paginationSchema.extend({
 });
 
 /* -------------------------------------------------------------------------- */
+/* Dunning / collections                                                      */
+/* -------------------------------------------------------------------------- */
+
+export const collectionActionSchema = z
+  .object({
+    kind: z.enum(COLLECTION_ACTION_KINDS),
+    note: z.string().trim().max(2000).nullable().optional(),
+    promiseAmountMinor: money.positive('Enter the promised amount').optional(),
+    promiseDate: isoDate.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === 'promise') {
+      if (value.promiseAmountMinor === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['promiseAmountMinor'],
+          message: 'Enter the amount the customer promised to pay',
+        });
+      }
+      if (!value.promiseDate) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['promiseDate'],
+          message: 'Enter the date the customer promised to pay by',
+        });
+      }
+    } else if (value.promiseAmountMinor !== undefined || value.promiseDate !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['kind'],
+        message: 'A promised amount and date only apply to a promise to pay',
+      });
+    }
+    if (value.kind === 'note' && !value.note) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['note'],
+        message: 'Write the note',
+      });
+    }
+  });
+
+export const resolveCollectionActionSchema = z.object({
+  resolution: z.enum(COLLECTION_PROMISE_RESOLUTIONS),
+  note: z.string().trim().max(2000).nullable().optional(),
+});
+
+export const dunningQueueQuerySchema = z.object({
+  currency: currency.optional(),
+  stage: z.enum(['all', ...DUNNING_STAGES]).default('all'),
+  promiseState: z.enum(['all', 'open', 'broken', 'kept']).default('all'),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+export const dunningPromisesQuerySchema = z.object({
+  state: z.enum(['open', 'kept', 'broken', 'cancelled', 'all']).default('open'),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+/* -------------------------------------------------------------------------- */
 /* Reports / exports                                                          */
 /* -------------------------------------------------------------------------- */
+
+export const cashFlowQuerySchema = z.object({
+  weeks: z.coerce.number().int().min(1).max(26).default(8),
+  currency: currency.optional(),
+});
 
 export const dashboardQuerySchema = z.object({
   from: isoDate.optional(),

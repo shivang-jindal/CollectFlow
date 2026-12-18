@@ -955,6 +955,7 @@ product keeps working.
 | `GET` | `/dashboard` | any member |
 | `GET` | `/reports/receivables` | any member |
 | `GET` | `/reports/collections` | any member |
+| `GET` | `/reports/cash-flow` | any member |
 | `POST` | `/exports` | `report.export` |
 
 ### `GET /dashboard`
@@ -1032,6 +1033,36 @@ Query: `from`, `to` (default: start of the current year to today, UTC).
 
 Every financial row is grouped by currency. `notes` states the exclusions and is
 displayed verbatim.
+
+### `GET /reports/cash-flow`
+
+Query: `weeks` (1-26, default 8), `currency` (optional filter).
+
+Forecasts expected cash inflow from the balances of open invoices. Each balance
+is weighted by an aging curve (not yet due 97%, 1-30 days overdue 90%, 31-60
+75%, 61-90 55%, 90+ 25%) and placed in the week of its due date plus the
+customer's median lateness (from that customer's paid invoices), never earlier
+than today. A promise to pay is placed on its promised date at the share of
+promises actually kept (80% default until three promises are resolved). The
+`assumptions` array ships with the numbers and is displayed verbatim.
+
+```json
+{
+  "asOf": "2026-03-18",
+  "horizonWeeks": 8,
+  "weeks": [ { "weekStart": "2026-03-18", "weekEnd": "2026-03-24", "currency": "USD",
+               "expectedMinor": 90000, "promisedMinor": 16000, "invoiceCount": 2 } ],
+  "beyondHorizonByCurrency": [ { "currency": "USD", "amountMinor": 12000 } ],
+  "openByCurrency": [ { "currency": "USD", "amountMinor": 277500 } ],
+  "atRiskByCurrency": [ { "currency": "USD", "amountMinor": 50000 } ],
+  "promiseReliability": { "rate": 0.8, "kept": 0, "broken": 0, "source": "default" },
+  "customerLateness": [ { "customerId": "…", "customerName": "…", "medianDaysLate": 4, "settledInvoices": 3 } ],
+  "assumptions": [ "…" ]
+}
+```
+
+Rows are per week **and** currency; `expectedMinor` is never summed across
+currencies by the API.
 
 ### `POST /exports`
 
@@ -1185,7 +1216,46 @@ payment.
 
 ---
 
-## 14. Not implemented
+## 14. Collections and promises to pay — `/api/v1/:organizationId/dunning`
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| `GET` | `/dunning/queue` | any member |
+| `GET` | `/dunning/promises` | any member |
+| `GET` | `/dunning/invoices/:invoiceId/actions` | any member |
+| `POST` | `/dunning/invoices/:invoiceId/actions` | `invoice.edit` |
+| `PATCH` | `/dunning/actions/:actionId` | `invoice.edit` |
+
+The collection log is append-only: a contact attempt, escalation, note or
+promise to pay is one row. A promise stores its amount, date and the invoice
+balance at the moment it was made; its state is **derived** on every read:
+
+- `kept` - the balance dropped by at least the promised amount (or reached zero);
+- `broken` - the promised date passed with less paid;
+- `open` - still before the promised date;
+- `cancelled` - closed explicitly by a person.
+
+`GET /dunning/queue` query: `currency`, `stage`
+(`all|reminder|follow_up|firm|escalation|collections`), `promiseState`
+(`all|open|broken|kept`), `limit` (1-200). It lists overdue sent or partially
+paid invoices with a positive balance, the derived stage, the last logged
+action and the open promise. `summary` covers the whole overdue book, not the
+filtered page.
+
+`POST /dunning/invoices/:invoiceId/actions` body:
+`{ "kind": "reminder"|"call"|"email"|"escalation"|"promise"|"note",
+"note"?: string, "promiseAmountMinor"?: integer, "promiseDate"?: "YYYY-MM-DD" }`.
+A promise requires both promise fields, a date not in the past (organization
+timezone) and an amount no larger than the current balance. Both writes emit
+audit events (`collection.action_recorded`, `collection.promise_resolved`).
+
+`PATCH /dunning/actions/:actionId` body:
+`{ "resolution": "kept"|"broken"|"cancelled", "note"?: string }`. `kept` is
+refused unless the money actually arrived.
+
+---
+
+## 15. Not implemented
 
 Endpoints named in the product specification that this release does **not**
 expose. Listed so no one hunts for them:

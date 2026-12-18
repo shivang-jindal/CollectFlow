@@ -25,6 +25,7 @@ const NAV: NavItem[] = [
   { to: '/invoices', label: 'Invoices', icon: <Icon path="M5 2.5h6l4 4v11H5zM11 2.5v4h4" /> },
   { to: '/customers', label: 'Customers', icon: <Icon path="M7 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 17a4 4 0 0 1 8 0M13 6a2.5 2.5 0 1 1 0 5M14 17a3.5 3.5 0 0 1 3-3.4" /> },
   { to: '/payments', label: 'Payments', icon: <Icon path="M2.5 6.5h15v9h-15zM2.5 10h15M5.5 14h3" /> },
+  { to: '/collections', label: 'Collections', icon: <Icon path="M3 5.5h14v3H3zM3 11h9v3H3zM14.5 10.5 17 13l-2.5 2.5" /> },
   { to: '/reports', label: 'Reports', icon: <Icon path="M4 16V9M8 16V5M12 16v-4M16 16V7" /> },
   { to: '/reminders', label: 'Reminders', icon: <Icon path="M10 3a5 5 0 0 0-5 5v3l-1.5 2.5h13L15 11V8a5 5 0 0 0-5-5ZM8 15a2 2 0 0 0 4 0" /> },
   { to: '/integrations', label: 'Integrations', icon: <Icon path="M8 5H6a3 3 0 0 0 0 6h1M12 5h2a3 3 0 0 1 0 6h-1M7 10h6" /> },

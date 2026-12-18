@@ -122,6 +122,67 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAYMENT_ADJUSTMENT_TYPES = ['refund', 'reversal', 'chargeback'] as const;
 export type PaymentAdjustmentType = (typeof PAYMENT_ADJUSTMENT_TYPES)[number];
 
+/**
+ * Collection activity (dunning) kinds. A promise to pay is stored in the same
+ * append-only log as a contact attempt, so the history of an invoice reads in
+ * one timeline.
+ */
+export const COLLECTION_ACTION_KINDS = [
+  'reminder',
+  'call',
+  'email',
+  'escalation',
+  'promise',
+  'note',
+] as const;
+export type CollectionActionKind = (typeof COLLECTION_ACTION_KINDS)[number];
+
+export const COLLECTION_ACTION_KIND_LABELS: Record<CollectionActionKind, string> = {
+  reminder: 'Reminder sent',
+  call: 'Phone call',
+  email: 'Email sent',
+  escalation: 'Escalated',
+  promise: 'Promise to pay',
+  note: 'Note',
+};
+
+/** Explicit resolutions a promise can be closed with. Open promises are derived. */
+export const COLLECTION_PROMISE_RESOLUTIONS = ['kept', 'broken', 'cancelled'] as const;
+export type CollectionPromiseResolution = (typeof COLLECTION_PROMISE_RESOLUTIONS)[number];
+
+/** Derived promise states. `open` and `broken` also depend on today's date. */
+export const COLLECTION_PROMISE_STATES = ['open', 'kept', 'broken', 'cancelled'] as const;
+export type CollectionPromiseState = (typeof COLLECTION_PROMISE_STATES)[number];
+
+/**
+ * Dunning stage derived from how overdue an invoice is. It is a label for the
+ * worklist, never a stored status: the age is always recomputed.
+ */
+export const DUNNING_STAGES = [
+  'reminder',
+  'follow_up',
+  'firm',
+  'escalation',
+  'collections',
+] as const;
+export type DunningStage = (typeof DUNNING_STAGES)[number];
+
+export const DUNNING_STAGE_LABELS: Record<DunningStage, string> = {
+  reminder: 'Gentle reminder (1-6 days overdue)',
+  follow_up: 'Follow up (7-13 days overdue)',
+  firm: 'Firm reminder (14-29 days overdue)',
+  escalation: 'Escalation (30-59 days overdue)',
+  collections: 'Collections (60+ days overdue)',
+};
+
+export function dunningStageFor(daysOverdue: number): DunningStage {
+  if (daysOverdue < 7) return 'reminder';
+  if (daysOverdue < 14) return 'follow_up';
+  if (daysOverdue < 30) return 'firm';
+  if (daysOverdue < 60) return 'escalation';
+  return 'collections';
+}
+
 export const REMINDER_RULE_DIRECTIONS = ['before', 'on', 'after'] as const;
 export type ReminderDirection = (typeof REMINDER_RULE_DIRECTIONS)[number];
 

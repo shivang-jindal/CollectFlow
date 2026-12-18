@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import {
+  cashFlowQuerySchema,
   collectionsQuerySchema,
   createExportSchema,
   dashboardQuerySchema,
@@ -40,6 +41,20 @@ export function reportingRouter(services: Services): Router {
       res.json(
         await services.reports.receivables(req.organization!.id, {
           ...(query.asOf ? { asOf: query.asOf } : {}),
+          ...(query.currency ? { currency: query.currency } : {}),
+        }),
+      );
+    }),
+  );
+
+  router.get(
+    '/reports/cash-flow',
+    validate({ query: cashFlowQuerySchema }),
+    asyncHandler(async (req, res) => {
+      const query = req.query as unknown as { weeks: number; currency?: string };
+      res.json(
+        await services.reports.cashFlow(req.organization!.id, req.organization!.timezone, {
+          weeks: query.weeks,
           ...(query.currency ? { currency: query.currency } : {}),
         }),
       );
