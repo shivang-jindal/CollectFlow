@@ -4,9 +4,9 @@
   --font-display: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --color-brand-50: #ecfeff; --color-brand-100: #cffafe; --color-brand-200: #a5f3fc; --color-brand-300: #67e8f9; --color-brand-400: #22d3ee; --color-brand-500: #06b6d4; --color-brand-600: #0891b2; --color-brand-700: #0e7490; --color-brand-800: #155e75; --color-brand-900: #164e63;
   --color-surface: #F7FAFB; --color-surface-raised: #FFFFFF; --color-surface-sunken: #EAF2F4; --color-ink: #0E2A33; --color-ink-muted: #546E78; --color-ink-subtle: #526B73; --color-line: #D8E4E8; --color-line-strong: #7E9AA3;
-  --color-success: #0f7350; --color-success-soft: #e7f5ee; --color-warning: #8a5410; --color-warning-soft: #fff4df; --color-danger: #a63f3f; --color-danger-soft: #fbe9e9; --color-info: #33658f; --color-info-soft: #e7f2fa;
+  --color-success: #0f7350; --color-success-soft: #e5f7ef; --color-warning: #8a5410; --color-warning-soft: #fff4df; --color-danger: #a63f3f; --color-danger-soft: #fbe9e9; --color-info: #33658f; --color-info-soft: #e7f2fa;
   --color-accent: var(--accent); --color-accent-hover: var(--accent-hover); --color-on-accent: var(--on-accent); --color-on-danger: var(--on-danger); --color-scrim: var(--scrim);
-  --radius-card: .7rem; --shadow-card: 0 1px 2px rgb(14 42 51 / .05), 0 8px 24px rgb(14 42 51 / .06); --shadow-pop: 0 16px 36px rgb(14 42 51 / .16);
+  --radius-card: .7rem; --shadow-card: 0 1px 2px rgb(23 45 41 / .05), 0 8px 24px rgb(23 45 41 / .06); --shadow-pop: 0 16px 36px rgb(23 45 41 / .16);
 }
 @layer base {
   :root {
@@ -36,14 +36,14 @@
 html[data-theme='dark'] {
   color-scheme: dark;
   --color-surface: #0A161A; --color-surface-raised: #12242B; --color-surface-sunken: #060D10;
-  --color-ink: #EAF6F9; --color-ink-muted: #A5BFC7; --color-ink-subtle: #7E9AA3;
+  --color-ink: #EAF6F9; --color-ink-muted: #A5BFC7; --color-ink-subtle: #7f998f;
   --color-line: #264652; --color-line-strong: #7E9AA3;
   --color-brand-50: #164e63; --color-brand-100: #155e75; --color-brand-700: #67e8f9; --color-brand-800: #a5f3fc;
   --color-success: #6fd3a8; --color-success-soft: #103127; --color-warning: #e3a95c; --color-warning-soft: #3a2a12; --color-danger: #f29a9a; --color-danger-soft: #3a1c1c; --color-info: #8fb8dd; --color-info-soft: #14283a;
   --focus-ring: #67e8f9;
   --accent: #22d3ee;
   --accent-hover: #67e8f9;
-  --on-accent: #164e63;
+  --on-accent: #06231b;
   --on-danger: #2a1010;
   --scrim: rgb(0 0 0 / .65);
   --shadow-card: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .28);
