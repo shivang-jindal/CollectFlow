@@ -14,7 +14,7 @@ import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 
 import {
   addDaysIso,
-  minutesSinceMidnightInZone,
+  resolveSendTime,
   todayIso,
   type Paginated,
 } from '@collectflow/shared';
@@ -168,7 +168,7 @@ export class ReminderService {
           continue;
         }
 
-        const runAfter = this.resolveSendTime(
+        const runAfter = resolveSendTime(
           options.runAfter ?? new Date(),
           targetDate,
           organization.timezone,
@@ -220,32 +220,6 @@ export class ReminderService {
    * Turn a local wall-clock target time into an instant, deferring into quiet
    * hours when the send would land inside them.
    */
-  private resolveSendTime(
-    now: Date,
-    targetDate: string,
-    timezone: string,
-    quietStart: string | null,
-    quietEnd: string | null,
-  ): Date {
-    const target = new Date(`${targetDate}T09:00:00.000Z`);
-    if (target <= now) return now;
-
-    if (!quietStart || !quietEnd) return target;
-
-    const startMinutes = toMinutes(quietStart);
-    const endMinutes = toMinutes(quietEnd);
-    const targetMinutes = minutesSinceMidnightInZone(target, timezone);
-    const inside =
-      startMinutes <= endMinutes
-        ? targetMinutes >= startMinutes && targetMinutes < endMinutes
-        : targetMinutes >= startMinutes || targetMinutes < endMinutes;
-    if (!inside) return target;
-
-    // Move to the end of the quiet window on the following day.
-    const hoursAfter = endMinutes >= startMinutes ? endMinutes - targetMinutes : 24 * 60 - targetMinutes + endMinutes;
-    return new Date(target.getTime() + hoursAfter * 60_000);
-  }
-
   async listLogs(
     organizationId: string,
     query: {
@@ -384,9 +358,4 @@ export class ReminderService {
 function toDate(value: Date | string): string {
   if (typeof value === 'string') return value.slice(0, 10);
   return value.toISOString().slice(0, 10);
-}
-
-function toMinutes(value: string): number {
-  const [hours = '0', minutes = '0'] = value.split(':');
-  return Number(hours) * 60 + Number(minutes);
 }

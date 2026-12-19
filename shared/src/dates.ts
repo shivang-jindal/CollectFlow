@@ -101,6 +101,45 @@ export function isValidTimeZone(timezone: string): boolean {
   }
 }
 
+/**
+ * When a scheduled message should actually go out: the target day at 09:00
+ * UTC, never earlier than `now`, deferred past the organization's quiet hours.
+ *
+ * Quiet hours are a wall-clock window in `timezone` and may wrap midnight
+ * (22:00-07:00). A send that would land inside them moves to the end of the
+ * window, even when the target date is already in the past.
+ */
+export function resolveSendTime(
+  now: Date,
+  targetDate: string,
+  timezone: string,
+  quietStart: string | null,
+  quietEnd: string | null,
+): Date {
+  const target = new Date(`${targetDate}T09:00:00.000Z`);
+  const base = target > now ? target : now;
+  if (!quietStart || !quietEnd) return base;
+
+  const startMinutes = toMinutes(quietStart);
+  const endMinutes = toMinutes(quietEnd);
+  const baseMinutes = minutesSinceMidnightInZone(base, timezone);
+  const inside =
+    startMinutes <= endMinutes
+      ? baseMinutes >= startMinutes && baseMinutes < endMinutes
+      : baseMinutes >= startMinutes || baseMinutes < endMinutes;
+  if (!inside) return base;
+
+  // Move to the end of the quiet window on the following day.
+  const minutesAfter =
+    endMinutes >= startMinutes ? endMinutes - baseMinutes : 24 * 60 - baseMinutes + endMinutes;
+  return new Date(base.getTime() + minutesAfter * 60_000);
+}
+
+function toMinutes(value: string): number {
+  const [hours = '0', minutes = '0'] = value.split(':');
+  return Number(hours) * 60 + Number(minutes);
+}
+
 export function formatIsoTimestamp(date: Date | string | null): string | null {
   if (date === null) return null;
   const value = typeof date === 'string' ? new Date(date) : date;
