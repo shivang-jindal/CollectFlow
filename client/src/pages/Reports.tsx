@@ -45,9 +45,9 @@ export function ReportsPage() {
   const [from, setFrom] = useState(addDaysIso(todayIso(), -180));
   const [to, setTo] = useState(todayIso());
   const [exportError, setExportError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<'invoices' | 'aging' | null>(null);
+  const [exporting, setExporting] = useState<'invoices' | 'aging' | 'promises' | null>(null);
 
-  const runExport = (dataset: 'invoices' | 'aging', fileName: string) => {
+  const runExport = (dataset: 'invoices' | 'aging' | 'promises', fileName: string) => {
     setExportError(null);
     setExporting(dataset);
     void apiDownload(`/${organizationId}/exports`, fileName, 'POST', { dataset, filters: {} })
@@ -110,6 +110,14 @@ export function ReportsPage() {
                 onClick={() => runExport('aging', 'aging.csv')}
               >
                 Export aging CSV
+              </Button>
+              <Button
+                variant="secondary"
+                loading={exporting === 'promises'}
+                disabled={exporting !== null}
+                onClick={() => runExport('promises', 'promises.csv')}
+              >
+                Export promises CSV
               </Button>
             </div>
           ) : null

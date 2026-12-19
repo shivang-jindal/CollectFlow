@@ -18,6 +18,7 @@
 - **Customers**: CRM with portals, statements, payment history
 - **Automation**: Recurring invoices, overdue reminders, late fees
 - **Collections**: Dunning worklist with stages, an append-only contact log and promise-to-pay tracking whose states are derived from the real balance
+- **Exports**: Formula-escaped CSV for invoices, customers, payments, aging, reminder logs and the promise-to-pay ledger
 - **Cash-flow forecast**: Expected inflow from open invoices, weighted by aging and customer payment behaviour, grouped per currency
 - **Multi-tenant**: Organizations, roles (Owner/Admin/Member/Viewer), audit logs
 - **CSV Import**: Bulk customer/invoice imports with validation

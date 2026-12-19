@@ -124,6 +124,19 @@ describe('promise to pay tracking', () => {
     expect(item?.openPromise?.promiseAmountMinor).toBe(20000);
     expect(item?.lastAction?.kind).toBe('promise');
     expect(queue.summary.promiseOpenCount).toBeGreaterThanOrEqual(1);
+
+    const exported = await context.services.exports.build(
+      owner.organization.id,
+      'promises',
+      owner.user.id,
+    );
+    expect(exported.filename).toContain('promises');
+    expect(exported.rowCount).toBeGreaterThanOrEqual(1);
+    const [header, firstRow] = exported.csv.replace(/^\uFEFF/, '').split('\r\n');
+    expect(header).toContain('invoice_number');
+    expect(header).toContain('state');
+    expect(firstRow).toContain(item?.invoiceNumber ?? 'missing-invoice-number');
+    expect(firstRow).toContain('open');
   });
 
   it('marks a promise kept only when the money actually arrived', async () => {

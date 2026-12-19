@@ -80,7 +80,7 @@ export function reportingRouter(services: Services): Router {
     requirePermission('report.export'),
     validate({ body: createExportSchema }),
     asyncHandler(async (req, res) => {
-      const { dataset } = req.body as { dataset: 'invoices' | 'customers' | 'payments' | 'aging' | 'reminders' };
+      const { dataset } = req.body as { dataset: 'invoices' | 'customers' | 'payments' | 'aging' | 'reminders' | 'promises' };
       const result = await services.exports.build(
         req.organization!.id,
         dataset,

@@ -11,10 +11,10 @@ import { formatMinorAsDecimal, toCsv } from '@collectflow/shared';
 
 import type { AppDatabase } from '../db/client.js';
 import { allocatedForInvoiceTable } from '../db/balance-sql.js';
-import { customers, invoices, payments, reminderLogs } from '../db/schema.js';
+import { customers, collectionActions, invoices, payments, reminderLogs } from '../db/schema.js';
 import type { AuditService } from './audit.service.js';
 
-export type ExportDataset = 'invoices' | 'customers' | 'payments' | 'aging' | 'reminders';
+export type ExportDataset = 'invoices' | 'customers' | 'payments' | 'aging' | 'reminders' | 'promises';
 
 export class ExportService {
   constructor(
@@ -57,6 +57,8 @@ export class ExportService {
         return this.aging(organizationId, `collectflow-aging-${stamp}.csv`);
       case 'reminders':
         return this.reminders(organizationId, `collectflow-reminders-${stamp}.csv`);
+      case 'promises':
+        return this.promises(organizationId, `collectflow-promises-${stamp}.csv`);
     }
   }
 
@@ -274,6 +276,52 @@ export class ExportService {
           row.failureCode ?? '',
         ]),
         ['id', 'invoice_number', 'customer', 'scheduled_for', 'sent_at', 'status', 'failure_code'],
+      ),
+    };
+  }
+
+  /**
+   * Promise-to-pay ledger: what each customer promised, when, and how it
+   * resolved. `state` is derived live - open while unresolved, otherwise the
+   * recorded resolution - so the export matches the Collections screen.
+   */
+  private async promises(organizationId: string, filename: string) {
+    const rows = await this.db
+      .select({
+        id: collectionActions.id,
+        invoiceNumber: invoices.invoiceNumber,
+        customer: customers.name,
+        currency: invoices.currency,
+        amountMinor: collectionActions.promiseAmountMinor,
+        promiseDate: collectionActions.promiseDate,
+        resolution: collectionActions.resolution,
+        note: collectionActions.note,
+        createdAt: collectionActions.createdAt,
+      })
+      .from(collectionActions)
+      .innerJoin(invoices, eq(invoices.id, collectionActions.invoiceId))
+      .innerJoin(customers, eq(customers.id, collectionActions.customerId))
+      .where(
+        and(eq(collectionActions.organizationId, organizationId), eq(collectionActions.kind, 'promise')),
+      )
+      .orderBy(desc(collectionActions.createdAt));
+
+    return {
+      filename,
+      rowCount: rows.length,
+      csv: toCsv(
+        rows.map((row) => [
+          row.id,
+          row.invoiceNumber,
+          row.customer,
+          row.amountMinor === null ? '' : formatMinorAsDecimal(Number(row.amountMinor), row.currency),
+          row.currency,
+          row.promiseDate ?? '',
+          row.resolution ?? 'open',
+          row.note ?? '',
+          row.createdAt.toISOString(),
+        ]),
+        ['id', 'invoice_number', 'customer', 'promised_amount', 'currency', 'promise_date', 'state', 'note', 'created_at'],
       ),
     };
   }

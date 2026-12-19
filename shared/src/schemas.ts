@@ -484,7 +484,7 @@ export const collectionsQuerySchema = z.object({
 });
 
 export const createExportSchema = z.object({
-  dataset: z.enum(['invoices', 'customers', 'payments', 'aging', 'reminders']),
+  dataset: z.enum(['invoices', 'customers', 'payments', 'aging', 'reminders', 'promises']),
   filters: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).default({}),
 });
 
