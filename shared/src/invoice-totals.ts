@@ -50,8 +50,8 @@ export function calculateInvoiceTotals(
   if (items.length === 0) {
     throw new RangeError('An invoice needs at least one line item');
   }
-  const documentDiscount = Math.max(0, Math.trunc(invoiceDiscountMinor || 0));
-  assertMinorUnits(documentDiscount);
+  const requestedDiscount = Math.max(0, Math.trunc(invoiceDiscountMinor || 0));
+  assertMinorUnits(requestedDiscount);
 
   const ordered = [...items]
     .map((item, index) => ({ item, index }))
@@ -83,6 +83,10 @@ export function calculateInvoiceTotals(
     };
   });
 
+  // A document discount may never exceed the taxable base: like a line
+  // discount, it is capped so no line (or the invoice total) turns negative.
+  const netSubtotal = baseLines.reduce((sum, line) => sum + line.netMinor, 0);
+  const documentDiscount = Math.min(requestedDiscount, Math.max(0, netSubtotal));
   const allocated = allocateProportionally(documentDiscount, baseLines.map((line) => line.netMinor));
 
   const lines: CalculatedLine[] = baseLines.map((line, index) => {

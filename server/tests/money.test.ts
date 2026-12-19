@@ -117,6 +117,17 @@ describe('invoice totals', () => {
     expect(totals.totalMinor).toBe(0);
   });
 
+  it('never lets an invoice discount push a line or the total below zero', () => {
+    const totals = calculateInvoiceTotals(
+      [{ description: 'Support retainer', quantity: '1', unitPriceMinor: 5000, taxRateBasisPoints: 1000 }],
+      8000,
+    );
+    expect(totals.lines[0]!.netMinor).toBe(0);
+    expect(totals.lines[0]!.taxMinor).toBe(0);
+    expect(totals.discountMinor).toBe(5000);
+    expect(totals.totalMinor).toBe(0);
+  });
+
   it('rejects an empty invoice and invalid quantities', () => {
     expect(() => calculateInvoiceTotals([], 0)).toThrow();
     expect(() =>
