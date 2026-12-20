@@ -150,7 +150,7 @@ export class ReminderService {
       const dueDate = toDate(invoice.dueDate);
 
       for (const rule of rules) {
-        const targetDate = addDaysIso(dueDate, rule.offsetDays);
+        const targetDate = reminderTargetDate(dueDate, rule);
         if (targetDate > horizon) continue;
         if (targetDate < today) {
           // A past window is not sent retroactively beyond 3 days of grace.
@@ -328,7 +328,7 @@ export class ReminderService {
         offsetDays: rule.offsetDays,
         direction: rule.direction,
         targetDate: invoice.dueDate
-          ? addDaysIso(toDate(invoice.dueDate), rule.offsetDays)
+          ? reminderTargetDate(toDate(invoice.dueDate), rule)
           : null,
       })),
     };
@@ -358,4 +358,19 @@ export class ReminderService {
 function toDate(value: Date | string): string {
   if (typeof value === 'string') return value.slice(0, 10);
   return value.toISOString().slice(0, 10);
+}
+
+/**
+ * The day a rule fires, relative to the due date. `direction` is the promise
+ * the UI makes, so a "before" rule must count backwards even though its offset
+ * is stored as a positive number.
+ */
+function reminderTargetDate(
+  dueDate: string,
+  rule: { offsetDays: number; direction: string },
+): string {
+  const offset = Math.abs(rule.offsetDays);
+  if (rule.direction === 'before') return addDaysIso(dueDate, -offset);
+  if (rule.direction === 'after') return addDaysIso(dueDate, offset);
+  return dueDate;
 }
