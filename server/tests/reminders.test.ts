@@ -87,4 +87,38 @@ describe('reminder scheduling', () => {
     expect(candidate).toBeDefined();
     expect(candidate?.targetDate).toBe(addDaysIso(dueDate, -before.offsetDays));
   });
+
+  it('creates a custom rule and schedules it on the side of the due date it names', async () => {
+    const dueDate = addDaysIso(todayIso('UTC'), 12);
+    const invoice = await createSentInvoice(dueDate);
+
+    await context.services.organizations.createReminderRule(
+      tenant.organization.id,
+      tenant.user.id,
+      {
+        name: 'Two days before due',
+        offsetDays: 2,
+        direction: 'before',
+        templateId: 'reminder_due_soon',
+      },
+    );
+
+    const rules = await context.handle.db
+      .select()
+      .from(reminderRules)
+      .where(eq(reminderRules.organizationId, tenant.organization.id));
+    const custom = rules.find((rule) => rule.name === 'Two days before due');
+    expect(custom).toBeDefined();
+    if (!custom) return;
+    expect(custom.enabled).toBe(true);
+
+    const result = await context.services.reminders.scheduleDueReminders(
+      tenant.organization.id,
+      { runAfter: new Date() },
+    );
+    const candidate = result.candidates.find(
+      (item) => item.ruleId === custom.id && item.invoiceId === invoice.id,
+    );
+    expect(candidate?.targetDate).toBe(addDaysIso(dueDate, -2));
+  });
 });

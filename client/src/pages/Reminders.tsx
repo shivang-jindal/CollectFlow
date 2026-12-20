@@ -6,7 +6,7 @@ import type { Paginated } from '@collectflow/shared';
 
 import { DataTable, Pagination, StatusBadge } from '../components/patterns';
 import { useToast } from '../components/Toast';
-import { Badge, Card, Checkbox, EmptyState, ErrorState, PageHeader, Skeleton, TableSkeleton } from '../components/ui';
+import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Field, Input, PageHeader, Select, Skeleton, TableSkeleton } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { usePermission } from '../lib/session';
@@ -50,6 +50,12 @@ export function RemindersPage() {
   const toast = useToast();
   const canManage = usePermission('settings.manage');
   const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState({
+    name: '',
+    offsetDays: '3',
+    direction: 'before' as ReminderRule['direction'],
+    templateId: 'reminder_due_soon',
+  });
 
   const settings = useQuery({
     queryKey: ['reminder-rules', organizationId],
@@ -87,6 +93,23 @@ export function RemindersPage() {
     },
     onError: (error: unknown) =>
       toast.error(error instanceof ApiError ? error.message : 'Could not update the reminder rule.'),
+  });
+
+  const createRule = useMutation({
+    mutationFn: () =>
+      api.post(`/${organizationId}/reminders/rules`, {
+        name: draft.name.trim(),
+        offsetDays: Number(draft.offsetDays),
+        direction: draft.direction,
+        templateId: draft.templateId,
+      }),
+    onSuccess: async () => {
+      setDraft((current) => ({ ...current, name: '' }));
+      await queryClient.invalidateQueries();
+      toast.success('Reminder rule added.');
+    },
+    onError: (error: unknown) =>
+      toast.error(error instanceof ApiError ? error.message : 'Could not add the reminder rule.'),
   });
 
   const logs = useQuery({
@@ -166,6 +189,87 @@ export function RemindersPage() {
                 </li>
               ))}
             </ul>
+
+            {canManage ? (
+              <form
+                className="grid gap-2 rounded-lg border border-line p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (draft.name.trim()) createRule.mutate();
+                }}
+              >
+                <p className="text-[13px] font-medium text-ink">Add a reminder rule</p>
+                <Field label="Rule name" required>
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      value={draft.name}
+                      maxLength={80}
+                      placeholder="Second notice"
+                      onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+                    />
+                  )}
+                </Field>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Field label="When">
+                    {({ id }) => (
+                      <Select
+                        id={id}
+                        value={draft.direction}
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            direction: event.target.value as ReminderRule['direction'],
+                          }))
+                        }
+                      >
+                        <option value="before">Before due</option>
+                        <option value="on">On due date</option>
+                        <option value="after">After due</option>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label="Days">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        min={0}
+                        max={365}
+                        value={draft.offsetDays}
+                        disabled={draft.direction === 'on'}
+                        onChange={(event) =>
+                          setDraft((current) => ({ ...current, offsetDays: event.target.value }))
+                        }
+                      />
+                    )}
+                  </Field>
+                  <Field label="Email template">
+                    {({ id }) => (
+                      <Select
+                        id={id}
+                        value={draft.templateId}
+                        onChange={(event) =>
+                          setDraft((current) => ({ ...current, templateId: event.target.value }))
+                        }
+                      >
+                        <option value="reminder_due_soon">Due soon</option>
+                        <option value="reminder_due_today">Due today</option>
+                        <option value="reminder_overdue">Overdue</option>
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+                <div>
+                  <Button
+                    type="submit"
+                    disabled={!draft.name.trim() || createRule.isPending}
+                  >
+                    {createRule.isPending ? 'Adding…' : 'Add rule'}
+                  </Button>
+                </div>
+              </form>
+            ) : null}
 
             {data.settings ? (
               <div className="flex flex-wrap gap-4 text-xs text-ink-subtle">

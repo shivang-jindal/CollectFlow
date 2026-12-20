@@ -619,6 +619,70 @@ export class OrganizationService {
       .orderBy(reminderRules.offsetDays);
   }
 
+  /**
+   * Add one reminder rule to the schedule. The offset is a magnitude and
+   * `direction` decides which side of the due date it fires on, matching what
+   * the reminders screen shows. Rules inherit the organization's quiet hours.
+   */
+  async createReminderRule(
+    organizationId: string,
+    actorUserId: string,
+    input: {
+      name: string;
+      offsetDays: number;
+      direction: 'before' | 'on' | 'after';
+      templateId: string;
+      enabled?: boolean;
+    },
+  ) {
+    const organization = (
+      await this.db.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1)
+    )[0];
+    if (!organization) throw notFound('Organization');
+
+    const existing = await this.listReminderRules(organizationId);
+    if (existing.length >= 20) {
+      throw conflict('This organization has reached its 20 reminder-rule limit.');
+    }
+
+    const settings = await this.getSettings(organizationId);
+    const quietHours =
+      settings?.quietHoursStart && settings?.quietHoursEnd
+        ? { start: settings.quietHoursStart, end: settings.quietHoursEnd }
+        : null;
+
+    const inserted = (
+      await this.db
+        .insert(reminderRules)
+        .values({
+          organizationId,
+          name: input.name,
+          offsetDays: input.direction === 'on' ? 0 : Math.abs(input.offsetDays),
+          direction: input.direction,
+          enabled: input.enabled ?? true,
+          templateId: input.templateId,
+          quietHours,
+        })
+        .returning()
+    )[0];
+    if (!inserted) throw conflict('The reminder rule could not be created.');
+
+    await this.audit.record({
+      organizationId,
+      actorUserId,
+      action: 'settings.reminders.rule_created',
+      entityType: 'organization',
+      entityId: organizationId,
+      metadata: {
+        ruleId: inserted.id,
+        name: inserted.name,
+        direction: inserted.direction,
+        offsetDays: inserted.offsetDays,
+      },
+    });
+    return this.listReminderRules(organizationId);
+  }
+
   async updateReminderRules(
     organizationId: string,
     actorUserId: string,

@@ -174,6 +174,15 @@ export const updateReminderRulesSchema = z.object({
     .max(50),
 });
 
+/** A new reminder rule: the offset is a magnitude, `direction` says which way. */
+export const createReminderRuleSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  offsetDays: z.number().int().min(0).max(365),
+  direction: z.enum(['before', 'on', 'after']),
+  templateId: z.string().trim().min(1).max(64),
+  enabled: z.boolean().default(true),
+});
+
 /* -------------------------------------------------------------------------- */
 /* Customers                                                                  */
 /* -------------------------------------------------------------------------- */

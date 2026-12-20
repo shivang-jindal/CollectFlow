@@ -5,6 +5,7 @@ import {
   cashFlowQuerySchema,
   collectionsQuerySchema,
   createExportSchema,
+  createReminderRuleSchema,
   dashboardQuerySchema,
   idParamSchema,
   receivablesQuerySchema,
@@ -136,6 +137,28 @@ export function reportingRouter(services: Services): Router {
           req.organization!.id,
           req.principal!.user.id,
           body.rules,
+        ),
+      });
+    }),
+  );
+
+  router.post(
+    '/reminders/rules',
+    requirePermission('settings.manage'),
+    validate({ body: createReminderRuleSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as {
+        name: string;
+        offsetDays: number;
+        direction: 'before' | 'on' | 'after';
+        templateId: string;
+        enabled: boolean;
+      };
+      res.status(201).json({
+        rules: await services.organizations.createReminderRule(
+          req.organization!.id,
+          req.principal!.user.id,
+          body,
         ),
       });
     }),
